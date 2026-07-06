@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 /**
  * Playwright e2e config (build spec §3/§13). Drives the app in Chromium against
- * a production `vite preview` build (base path `/OpenSees_wp77/`) — closer to the
+ * a production `vite preview` build (base path `/Tessera/`) — closer to the
  * deployed app, and it avoids the dev server's transform middleware (the FEA glue
  * lives in /public and can only be loaded from a built app, not the dev server).
  * The core-design flows here exercise closed-form results (pure TS).
@@ -37,7 +37,7 @@ export default defineConfig({
   ],
   webServer: {
     command: 'npm run build && npm run preview -- --port 4173 --strictPort',
-    url: `${BASE}/OpenSees_wp77/`,
+    url: `${BASE}/Tessera/`,
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,
   },

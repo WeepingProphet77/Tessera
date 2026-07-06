@@ -1,7 +1,7 @@
 /**
  * Resolve where the Emscripten FEA glue module and its sibling `.wasm` live at
  * runtime. The worker is handed the FULL module URL (e.g.
- * `/OpenSees_wp77/fea/feaEngine.mjs`) and imports it directly; the `.wasm` is
+ * `/Tessera/fea/feaEngine.mjs`) and imports it directly; the `.wasm` is
  * located in the same directory. Kept tiny and dependency-free so both the
  * worker and a unit test can use it.
  *
