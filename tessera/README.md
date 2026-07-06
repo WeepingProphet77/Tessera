@@ -52,7 +52,7 @@ src/
 
 ## Deployment notes
 
-- The Vite production `base` is set to `/OpenSees_wp77/` (the GitHub Pages project
+- The Vite production `base` is set to `/Tessera/` (the GitHub Pages project
   path). Adjust in `vite.config.ts` if the repository is renamed.
 - Deployment runs from [`.github/workflows/web-deploy.yml`](../.github/workflows/web-deploy.yml)
   on pushes to `master` (and via manual dispatch).

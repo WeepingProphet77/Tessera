@@ -4,10 +4,10 @@ import { resolveFeaModuleUrls } from './feaModuleUrl';
 describe('resolveFeaModuleUrls', () => {
   it('imports the module URL verbatim — never re-appends a path segment', () => {
     // Deployed (GitHub Pages base) — the case that regressed to a double `fea/`.
-    const { glueUrl, locateFile } = resolveFeaModuleUrls('/OpenSees_wp77/fea/feaEngine.mjs');
-    expect(glueUrl).toBe('/OpenSees_wp77/fea/feaEngine.mjs');
+    const { glueUrl, locateFile } = resolveFeaModuleUrls('/Tessera/fea/feaEngine.mjs');
+    expect(glueUrl).toBe('/Tessera/fea/feaEngine.mjs');
     expect(glueUrl).not.toContain('/fea/fea/');
-    expect(locateFile('feaEngine.wasm')).toBe('/OpenSees_wp77/fea/feaEngine.wasm');
+    expect(locateFile('feaEngine.wasm')).toBe('/Tessera/fea/feaEngine.wasm');
     expect(locateFile('feaEngine.wasm')).not.toContain('/fea/fea/');
   });
 
@@ -23,12 +23,12 @@ describe('resolveFeaModuleUrls', () => {
   });
 
   it('propagates a cache-busting query onto the sibling .wasm', () => {
-    const { glueUrl, locateFile } = resolveFeaModuleUrls('/OpenSees_wp77/fea/feaEngine.mjs?v=abc1234');
+    const { glueUrl, locateFile } = resolveFeaModuleUrls('/Tessera/fea/feaEngine.mjs?v=abc1234');
     // Glue is imported verbatim (query intact).
-    expect(glueUrl).toBe('/OpenSees_wp77/fea/feaEngine.mjs?v=abc1234');
+    expect(glueUrl).toBe('/Tessera/fea/feaEngine.mjs?v=abc1234');
     // The .wasm gets the SAME query so glue+wasm are a matched pair, and the dir
     // is derived from the path (not the query) — no `/fea/fea/`.
-    expect(locateFile('feaEngine.wasm')).toBe('/OpenSees_wp77/fea/feaEngine.wasm?v=abc1234');
+    expect(locateFile('feaEngine.wasm')).toBe('/Tessera/fea/feaEngine.wasm?v=abc1234');
     expect(locateFile('feaEngine.wasm')).not.toContain('/fea/fea/');
   });
 });

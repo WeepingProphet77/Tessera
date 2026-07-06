@@ -7,7 +7,7 @@ import { test, expect } from '@playwright/test';
  * the Vitest unit suite (project/tsrFile.test.ts, store/sectionLibrary.test.ts).
  */
 test.beforeEach(async ({ page }) => {
-  await page.goto('/OpenSees_wp77/');
+  await page.goto('/Tessera/');
 });
 
 test('app shell and member workspace render', async ({ page }) => {

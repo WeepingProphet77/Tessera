@@ -6,7 +6,7 @@ import { fileURLToPath, URL } from 'node:url';
 
 // GitHub Pages serves this project site under /<repo>/. Keep the dev server at
 // root and only apply the Pages base path for production builds.
-const PAGES_BASE = '/OpenSees_wp77/';
+const PAGES_BASE = '/Tessera/';
 
 // Cache-busting token for the (unhashed) WASM engine files in public/fea. In CI
 // this is the commit SHA, so every deploy gets a unique `?v=` and a browser can

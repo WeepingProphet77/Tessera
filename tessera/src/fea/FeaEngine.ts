@@ -53,7 +53,7 @@ export type FeaModuleFactory = (opts?: {
 
 /** Default runtime URL of the Emscripten glue (served from `public/fea`). */
 export function defaultModuleUrl(): string {
-  // import.meta.env.BASE_URL is Vite's configured `base` ('/OpenSees_wp77/' in prod).
+  // import.meta.env.BASE_URL is Vite's configured `base` ('/Tessera/' in prod).
   const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
   // Per-deploy cache-busting token (commit SHA in CI) so a redeploy never serves
   // a stale cached glue/.wasm. resolveFeaModuleUrls propagates the query to the

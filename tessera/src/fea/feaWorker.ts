@@ -6,7 +6,7 @@
  * The Emscripten glue lives in `public/fea/feaEngine.mjs` (NOT bundled by Vite),
  * so it is imported dynamically at runtime from the app's base URL, with
  * `locateFile` pointed at the sibling `.wasm`. This is resilient to the GitHub
- * Pages base path (`/OpenSees_wp77/`).
+ * Pages base path (`/Tessera/`).
  */
 import type { FeaModuleFactory, FeaWasmModule, FeaWorkerRequest, FeaWorkerResponse } from './FeaEngine';
 import { resolveFeaModuleUrls } from './feaModuleUrl';
