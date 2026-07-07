@@ -14,7 +14,7 @@ test('app shell and member workspace render', async ({ page }) => {
   await expect(page.getByText('Tessera').first()).toBeVisible();
   // The member workspace is the default view.
   await expect(page.getByText('Section & geometry')).toBeVisible();
-  await expect(page.getByText('Materials, span & loads')).toBeVisible();
+  await expect(page.getByText('Materials & length')).toBeVisible();
   // The default member ("Beam 1") appears in the project navigator.
   await expect(page.getByRole('button', { name: 'Beam 1' })).toBeVisible();
 });
@@ -25,8 +25,8 @@ test('editing the member name updates the project navigator (store reactivity)',
   await expect(page.getByRole('button', { name: 'E2E Beam' })).toBeVisible();
 });
 
-test('editing the span keeps the results panel live', async ({ page }) => {
-  const span = page.getByLabel('Span L');
+test('editing the member length keeps the results panel live', async ({ page }) => {
+  const span = page.getByLabel('Member length L');
   await span.fill('40');
   await expect(span).toHaveValue('40');
   // Results remain rendered (no crash on recompute).

@@ -16,6 +16,9 @@ import {
 import { sizesForKind, sizeById } from '@/design/reinfSizes';
 import { LoadsEditor } from '@/app/member/LoadsEditor';
 import { SupportsEditor } from '@/app/member/SupportsEditor';
+import { LoadCasesManager } from '@/app/member/LoadCasesManager';
+import { LoadCombosManager } from '@/app/member/LoadCombosManager';
+import { MemberSchematic } from '@/app/member/MemberSchematic';
 import { parseDxf, UNIT_SCALE_TO_INCHES } from '@/dxf/dxfParser';
 import { dxfRingsToSection } from '@/dxf/dxfGeometry';
 import { analyzeMember, type MemberAnalysis } from '@/engine/analyzeMember';
@@ -57,6 +60,10 @@ export function MemberWorkspace() {
 
   const loadCases = useProjectStore((s) => s.project.loadCases);
   const loadCombos = useProjectStore((s) => s.project.loadCombos);
+  const setLoadCases = useProjectStore((s) => s.setLoadCases);
+  const setLoadCombos = useProjectStore((s) => s.setLoadCombos);
+  const removeLoadCase = useProjectStore((s) => s.removeLoadCase);
+  const countLoadsForCase = useProjectStore((s) => s.countLoadsForCase);
 
   const activeEntry = memberDesigns.find((m) => m.id === activeMemberId) ?? memberDesigns[0];
   const design = activeEntry?.design ?? defaultMemberDesign();
@@ -395,7 +402,14 @@ export function MemberWorkspace() {
               Every load carries a case; combinations factor the cases (ACI 318-19 §5.3).
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-3">
+            <MemberSchematic
+              L={design.L}
+              loads={design.loads}
+              supports={design.supports}
+              cases={loadCases}
+              selfWeightKlf={analysis.ok ? analysis.value.properties.wSelf * 12 : 0}
+            />
             <LoadsEditor
               loads={design.loads}
               L={design.L}
@@ -422,6 +436,34 @@ export function MemberWorkspace() {
               stability={modelErrors.stability}
               onChange={(supports) => set('supports', supports)}
             />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">Load cases</CardTitle>
+            <CardDescription>Project-wide named buckets; every member load references one.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <LoadCasesManager
+              cases={loadCases}
+              onChange={setLoadCases}
+              countLoadsForCase={countLoadsForCase}
+              removeCase={removeLoadCase}
+            />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">Load combinations</CardTitle>
+            <CardDescription>
+              ACI 318-19 §5.3 built-ins (read-only; duplicate to customize) + your own. Disabled
+              combos are excluded from the envelope.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <LoadCombosManager combos={loadCombos} onChange={setLoadCombos} />
           </CardContent>
         </Card>
 
