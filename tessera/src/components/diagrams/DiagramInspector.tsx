@@ -103,6 +103,18 @@ export function DiagramInspector({
     }
   }, [quantity, beam.x, raw]);
 
+  // Envelope mode: the min/max curves rendered as a band (§6.3).
+  const band = useMemo(() => {
+    if (combo) return null;
+    if (quantity === 'moment') {
+      return { hi: toPoints(beam.x, beam.envelope.Mmax, 1 / 12), lo: toPoints(beam.x, beam.envelope.Mmin, 1 / 12) };
+    }
+    if (quantity === 'shear') {
+      return { hi: toPoints(beam.x, beam.envelope.Vmax), lo: toPoints(beam.x, beam.envelope.Vmin) };
+    }
+    return null;
+  }, [combo, quantity, beam]);
+
   const x = cursorFrac * L;
   const readout = {
     xFt: x / 12,
@@ -222,6 +234,7 @@ export function DiagramInspector({
         ) : (
           <ForceInspectorChart
             points={series}
+            band={band}
             length={L}
             unit={meta.unit}
             digits={meta.digits}
@@ -319,6 +332,7 @@ function SupportMarker({ px, y }: { px: number; y: number }) {
 
 function ForceInspectorChart({
   points,
+  band,
   length,
   unit,
   digits,
@@ -329,6 +343,8 @@ function ForceInspectorChart({
   onPointer,
 }: {
   points: DiagramPoint[];
+  /** Envelope min/max curves rendered as a shaded band (§6.3). */
+  band?: { hi: DiagramPoint[]; lo: DiagramPoint[] } | null;
   length: number;
   unit: string;
   digits: number;
@@ -342,12 +358,12 @@ function ForceInspectorChart({
   const maxAbs = Math.max(1e-12, ...points.map((p) => Math.abs(p.value)));
   const yTicks = [-maxAbs, -maxAbs / 2, 0, maxAbs / 2, maxAbs];
 
-  let minPt = points[0];
-  let maxPt = points[0];
-  for (const p of points) {
-    if (!minPt || p.value < minPt.value) minPt = p;
-    if (!maxPt || p.value > maxPt.value) maxPt = p;
-  }
+  // Min/max annotations: in envelope (band) mode the extremes come from the
+  // min/max curves themselves.
+  let minPt = (band ? band.lo : points)[0];
+  for (const p of band ? band.lo : points) if (!minPt || p.value < minPt.value) minPt = p;
+  let maxPt = (band ? band.hi : points)[0];
+  for (const p of band ? band.hi : points) if (!maxPt || p.value > maxPt.value) maxPt = p;
 
   const cursorX = cursorFrac * length;
   const cursorV = interpolateDiagram(points, cursorX);
@@ -403,8 +419,32 @@ function ForceInspectorChart({
         {/* zero axis */}
         <line x1={PAD} y1={g.baselineY} x2={W - PAD} y2={g.baselineY} stroke="var(--foreground)" strokeWidth={1.2} />
 
-        <path d={g.area} className="fill-current opacity-15" />
-        <path d={g.line} className="stroke-current" strokeWidth={2} fill="none" />
+        {band ? (
+          (() => {
+            const path = (pts: DiagramPoint[]) =>
+              pts.map((p, i) => `${i ? 'L' : 'M'}${g.scaleX(p.x).toFixed(1)} ${g.scaleY(p.value).toFixed(1)}`).join(' ');
+            const bandPath =
+              path(band.hi) +
+              ' ' +
+              [...band.lo]
+                .reverse()
+                .map((p) => `L${g.scaleX(p.x).toFixed(1)} ${g.scaleY(p.value).toFixed(1)}`)
+                .join(' ') +
+              ' Z';
+            return (
+              <g>
+                <path d={bandPath} className="fill-current opacity-15" />
+                <path d={path(band.hi)} className="stroke-current" strokeWidth={1.75} fill="none" />
+                <path d={path(band.lo)} className="stroke-current" strokeWidth={1.75} fill="none" strokeDasharray="6 3" />
+              </g>
+            );
+          })()
+        ) : (
+          <>
+            <path d={g.area} className="fill-current opacity-15" />
+            <path d={g.line} className="stroke-current" strokeWidth={2} fill="none" />
+          </>
+        )}
 
         {/* min/max annotations */}
         {maxPt && annotate(maxPt, true)}

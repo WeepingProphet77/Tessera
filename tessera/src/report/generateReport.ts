@@ -7,10 +7,11 @@
  * (works in the browser; no server).
  */
 import { jsPDF } from 'jspdf';
-import type { MemberDesignInput } from '@/design/memberDesign';
+import type { MemberDesignInput, MemberLoad } from '@/design/memberDesign';
 import { buildEngineSection, designToInput, reinfRowArea, reinfRowMakeup } from '@/design/memberDesign';
 import type { MemberAnalysis } from '@/engine/analyzeMember';
 import { sectionToPolygon } from '@/engine/beamCalculations';
+import { comboFactorString, defaultLoadCases, type LoadCase, type LoadCombo } from '@/schema/loads';
 import { formatQuantity } from '@/units/units';
 import { APP_NAME, APP_VERSION } from '@/appInfo';
 
@@ -18,13 +19,32 @@ const M = 54; // page margin (pt)
 const PAGE_W = 612;
 const PAGE_H = 792;
 
+/** One line of the report's load schedule (spec §8). */
+function loadScheduleLine(ld: MemberLoad, caseName: (id: string) => string): string {
+  switch (ld.kind) {
+    case 'uniform':
+      return `Uniform ${ld.w} klf on [${ld.xStart}, ${ld.xEnd}] ft — ${caseName(ld.caseId)}`;
+    case 'tapered':
+      return `Tapered ${ld.wStart} → ${ld.wEnd} klf on [${ld.xStart}, ${ld.xEnd}] ft — ${caseName(ld.caseId)}`;
+    case 'point':
+      return `Point ${ld.P} kip at ${ld.x} ft — ${caseName(ld.caseId)}`;
+    case 'moment':
+      return `Moment ${ld.M} kip-ft (CCW+) at ${ld.x} ft — ${caseName(ld.caseId)}`;
+  }
+}
+
 export function generateMemberReport(opts: {
   projectName: string;
   engineer?: string;
   design: MemberDesignInput;
   analysis: MemberAnalysis;
+  /** Project load-case & combination catalogs (default: the seeded set). */
+  loadCases?: LoadCase[];
+  loadCombos?: LoadCombo[];
 }): void {
   const { projectName, engineer, design, analysis } = opts;
+  const loadCases = opts.loadCases ?? defaultLoadCases();
+  const caseName = (id: string) => loadCases.find((c) => c.id === id)?.name ?? id;
   const doc = new jsPDF({ unit: 'pt', format: 'letter' });
   let y = M;
 
@@ -114,13 +134,76 @@ export function generateMemberReport(opts: {
   rule();
   y += 18;
 
+  // ── Load schedule, supports & combinations (spec §8) ──
+  newPageIfNeeded(120);
+  text('Loads, supports & combinations', M, { bold: true, size: 11 });
+  y += 16;
+  text('Load schedule', M, { bold: true });
+  y += 13;
+  text('• Self-weight (computed)', M, { color: 110 });
+  text(`Uniform ${(analysis.properties.wSelf * 12).toFixed(3)} klf, full span — Dead`, M + 130, { bold: true });
+  y += 13;
+  for (const ld of design.loads) {
+    newPageIfNeeded(16);
+    text(`• ${ld.kind[0].toUpperCase()}${ld.kind.slice(1)}`, M, { color: 110 });
+    text(loadScheduleLine(ld, caseName), M + 130, { bold: true });
+    y += 13;
+  }
+  newPageIfNeeded(30);
+  text('Supports', M, { bold: true });
+  y += 13;
+  for (const s of design.supports) {
+    newPageIfNeeded(16);
+    const fix = [s.dx && 'dx', s.dy && 'dy', s.rz && 'rz'].filter(Boolean).join('+') || 'free';
+    text(`• at ${s.position} ft`, M, { color: 110 });
+    text(fix, M + 130, { bold: true });
+    y += 13;
+  }
+  newPageIfNeeded(30);
+  text('Load cases', M, { bold: true });
+  y += 13;
+  text(loadCases.map((c) => `${c.name} (${c.type})`).join(' · '), M, { color: 110, size: 8 });
+  y += 13;
+  if (opts.loadCombos?.length) {
+    newPageIfNeeded(30);
+    text('Load combinations', M, { bold: true });
+    y += 13;
+    for (const c of opts.loadCombos) {
+      newPageIfNeeded(16);
+      text(`• ${c.name}`, M, { color: 110 });
+      text(`${c.kind} · ${comboFactorString(c.factors)}${c.enabled ? '' : ' · DISABLED'}`, M + 200, {
+        bold: true,
+        color: c.enabled ? 30 : 150,
+      });
+      y += 13;
+    }
+  }
+  y += 4;
+  rule();
+  y += 18;
+
   // ── Results ──
   text('Flexure (power formula, ACI 318-19 strain compatibility)', M, { bold: true, size: 11 });
   y += 16;
   const f = analysis.flexure;
   const resRows: [string, string][] = [
     ['φMn', `${formatQuantity(f.phiMnFt, 'kip-ft', 1)}  (φ=${f.phi.toFixed(2)})`],
-    ['Mu (envelope)', `${formatQuantity(analysis.demands.Mu / 12, 'kip-ft', 1)}  (${analysis.demands.combo})`],
+    [
+      'Mu (envelope max M+)',
+      `${formatQuantity(analysis.demands.Mu / 12, 'kip-ft', 1)}  — ${analysis.demands.combo} @ ${(analysis.demands.MuStation / 12).toFixed(2)} ft`,
+    ],
+    ...(analysis.flexureNeg
+      ? ([
+          [
+            'phiMn- / |Mu-|',
+            `${formatQuantity(analysis.flexureNeg.phiMnFt, 'kip-ft', 1)} / ${formatQuantity(analysis.demands.MuNeg / 12, 'kip-ft', 1)} @ ${(analysis.demands.MuNegStation / 12).toFixed(2)} ft`,
+          ],
+        ] as [string, string][])
+      : []),
+    [
+      'Vu (governing)',
+      `${formatQuantity(analysis.demands.VuAtD, 'kip', 1)}  — ${analysis.demands.shearCombo} @ ${(analysis.demands.VuStation / 12).toFixed(2)} ft`,
+    ],
     ['Neutral axis c / a', `${f.c.toFixed(2)} / ${f.a.toFixed(2)} in`],
     ['εt (net tensile)', `${f.epsilonT.toFixed(5)} (${f.ductile ? 'tension-ctrl' : f.transition ? 'transition' : 'comp-ctrl'})`],
     ['Mcr', formatQuantity(f.cracking.McrFt, 'kip-ft', 1)],

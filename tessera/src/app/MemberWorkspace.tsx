@@ -243,7 +243,7 @@ export function MemberWorkspace() {
     if (!analysis.ok) return;
     // Lazy-load the PDF generator (jsPDF) so it stays out of the main bundle.
     const { generateMemberReport } = await import('@/report/generateReport');
-    generateMemberReport({ projectName, engineer, design, analysis: analysis.value });
+    generateMemberReport({ projectName, engineer, design, analysis: analysis.value, loadCases, loadCombos });
   };
 
   return (
