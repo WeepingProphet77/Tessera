@@ -211,6 +211,8 @@ export interface AssembledBeam {
   moment: DiagramPoint[];
   /** Transverse deflection (nodal dy) sampled at every node, x from left end. */
   deflection: DiagramPoint[];
+  /** Section rotation / slope (nodal rz, rad) sampled at every node. */
+  rotation: DiagramPoint[];
 }
 
 /**
@@ -250,10 +252,14 @@ export function assembleBeamDiagram(
   }
 
   const dyByNode = new Map(result.nodalDisplacements.map((d) => [d.nodeId, d.dy]));
+  const rzByNode = new Map(result.nodalDisplacements.map((d) => [d.nodeId, d.rz]));
   const deflection = model.nodes
     .map((n) => ({ x: n.x - x0, value: dyByNode.get(n.id) ?? 0 }))
     .sort((a, b) => a.x - b.x);
+  const rotation = model.nodes
+    .map((n) => ({ x: n.x - x0, value: rzByNode.get(n.id) ?? 0 }))
+    .sort((a, b) => a.x - b.x);
 
   const length = Math.max(...model.nodes.map((n) => n.x)) - x0;
-  return { length, axial, shear, moment, deflection };
+  return { length, axial, shear, moment, deflection, rotation };
 }

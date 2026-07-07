@@ -3,6 +3,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Spinner } from '@/components/ui/spinner';
 import { ForceDiagram } from '@/components/diagrams/ForceDiagram';
 import { StressDiagram } from '@/components/diagrams/StressDiagram';
+import { DiagramInspector, type InspectorQuantity } from '@/components/diagrams/DiagramInspector';
 import { useMemberDiagrams } from '@/fea/useMemberDiagrams';
 import { interpolateDiagram, type DiagramPoint } from '@/fea/feaDiagrams';
 import { memberStressDistribution } from '@/engine/designChecks/serviceStresses';
@@ -66,6 +67,7 @@ export function MemberForceDiagrams({
   const { status, diagram, reactions, error } = useMemberDiagrams({ lengthIn: lengthFt * 12, E, A, I, w });
   const [cursorXFrac, setCursorXFrac] = useState<number | null>(null);
   const [comboId, setComboId] = useState('service');
+  const [inspect, setInspect] = useState<InspectorQuantity | null>(null);
 
   if (status === 'idle') return null;
 
@@ -110,7 +112,8 @@ export function MemberForceDiagrams({
         <CardDescription>
           Simply-supported span solved by the OpenSees WebAssembly engine (16 elements). Demands
           (V, M, Δ) are shown for the selected gravity load combination; the service fiber stresses
-          below always use the unfactored service moment. Hover or drag a plot to read values.
+          below always use the unfactored service moment. Hover or drag a plot to read values;
+          click a plot (or its ⤢ button) to open the full-size inspector.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -180,6 +183,7 @@ export function MemberForceDiagrams({
                 colorClass="text-sky-600 dark:text-sky-400"
                 cursorXFrac={cursorXFrac}
                 onHover={setCursorXFrac}
+                onExpand={() => setInspect('shear')}
               />
               <ForceDiagram
                 title="Moment M"
@@ -190,6 +194,7 @@ export function MemberForceDiagrams({
                 colorClass="text-primary"
                 cursorXFrac={cursorXFrac}
                 onHover={setCursorXFrac}
+                onExpand={() => setInspect('moment')}
               />
               <ForceDiagram
                 title="Deflection Δ"
@@ -200,6 +205,7 @@ export function MemberForceDiagrams({
                 colorClass="text-emerald-600 dark:text-emerald-400"
                 cursorXFrac={cursorXFrac}
                 onHover={setCursorXFrac}
+                onExpand={() => setInspect('deflection')}
               />
             </div>
 
@@ -239,6 +245,7 @@ export function MemberForceDiagrams({
                     tenLabel={`≥ −${stress.transferTension.toFixed(2)} ksi`}
                     cursorXFrac={cursorXFrac}
                     onHover={setCursorXFrac}
+                    onExpand={() => setInspect('transfer')}
                   />
                   <StressDiagram
                     title="Service (Pe, total load)"
@@ -250,9 +257,25 @@ export function MemberForceDiagrams({
                     tenLabel={`≥ −${stress.serviceTension.toFixed(2)} ksi`}
                     cursorXFrac={cursorXFrac}
                     onHover={setCursorXFrac}
+                    onExpand={() => setInspect('service')}
                   />
                 </div>
               </div>
+            )}
+
+            {/* expanded inspector (spec §6.2) */}
+            {inspect && (
+              <DiagramInspector
+                open
+                onClose={() => setInspect(null)}
+                quantity={inspect}
+                diagram={diagram}
+                reactions={reactions}
+                loads={loads}
+                initialComboId={comboId}
+                stress={stress}
+                stressDist={stressDist}
+              />
             )}
           </div>
         )}

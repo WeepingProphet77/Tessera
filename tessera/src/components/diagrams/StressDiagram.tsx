@@ -1,3 +1,5 @@
+import { useRef } from 'react';
+import { Maximize2 } from 'lucide-react';
 import { interpolateDiagram, type DiagramPoint } from '@/fea/feaDiagrams';
 import type { StressStation } from '@/engine/designChecks/serviceStresses';
 
@@ -26,6 +28,7 @@ export function StressDiagram({
   tenLabel,
   cursorXFrac = null,
   onHover,
+  onExpand,
 }: {
   title: string;
   stations: StressStation[];
@@ -38,7 +41,10 @@ export function StressDiagram({
   tenLabel: string;
   cursorXFrac?: number | null;
   onHover?: (frac: number | null) => void;
+  /** Opens the expanded inspector; adds the header button + click-on-plot. */
+  onExpand?: () => void;
 }) {
+  const downAt = useRef<{ x: number; y: number } | null>(null);
   const top = asSeries(stations, 'top');
   const bottom = asSeries(stations, 'bottom');
 
@@ -79,7 +85,7 @@ export function StressDiagram({
         strokeWidth={1}
         strokeDasharray="4 3"
       />
-      <text x={W - PAD_X} y={sy(v) + (v >= 0 ? -3 : 10)} textAnchor="end" className="fill-muted-foreground text-[9px]">
+      <text x={W - PAD_X} y={sy(v) + (v >= 0 ? -3 : 10)} textAnchor="end" className="fill-muted-foreground text-[11px]">
         {label}
       </text>
     </g>
@@ -87,17 +93,30 @@ export function StressDiagram({
 
   return (
     <figure>
-      <figcaption className="mb-1 flex items-baseline justify-between text-[11px] text-muted-foreground">
+      <figcaption className="mb-1 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
         <span className="font-medium uppercase tracking-wide">{title}</span>
-        <span className={`font-mono ${exceeded ? 'text-red-500' : 'text-emerald-600 dark:text-emerald-400'}`}>
-          {exceeded ? 'exceeds limit' : 'within limits'}
+        <span className="flex items-center gap-1.5">
+          <span className={`font-mono ${exceeded ? 'text-red-500' : 'text-emerald-600 dark:text-emerald-400'}`}>
+            {exceeded ? 'exceeds limit' : 'within limits'}
+          </span>
+          {onExpand && (
+            <button
+              type="button"
+              onClick={onExpand}
+              aria-label={`Inspect ${title} diagram`}
+              title="Click to inspect"
+              className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
+            </button>
+          )}
         </span>
       </figcaption>
       <svg
         viewBox={`0 0 ${W} ${H}`}
-        className="w-full touch-none rounded-md border bg-card"
+        className={`w-full touch-none rounded-md border bg-card${onExpand ? ' cursor-zoom-in' : ''}`}
         role="img"
-        aria-label={`${title} fiber-stress diagram`}
+        aria-label={`${title} fiber-stress diagram${onExpand ? ' — click to inspect' : ''}`}
         onPointerMove={(e) => {
           if (!onHover) return;
           const rect = e.currentTarget.getBoundingClientRect();
@@ -106,13 +125,22 @@ export function StressDiagram({
           onHover(Math.min(1, Math.max(0, (px - PAD_X) / (W - 2 * PAD_X))));
         }}
         onPointerDown={(e) => {
+          downAt.current = { x: e.clientX, y: e.clientY };
           if (!onHover) return;
           const rect = e.currentTarget.getBoundingClientRect();
           if (rect.width === 0) return;
           const px = ((e.clientX - rect.left) / rect.width) * W;
           onHover(Math.min(1, Math.max(0, (px - PAD_X) / (W - 2 * PAD_X))));
         }}
-        onPointerLeave={() => onHover?.(null)}
+        onPointerUp={(e) => {
+          const d = downAt.current;
+          downAt.current = null;
+          if (onExpand && d && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) onExpand();
+        }}
+        onPointerLeave={() => {
+          downAt.current = null;
+          onHover?.(null);
+        }}
       >
         {/* zero axis */}
         <line x1={PAD_X} y1={sy(0)} x2={W - PAD_X} y2={sy(0)} className="stroke-border" strokeWidth={1} />
@@ -139,7 +167,7 @@ export function StressDiagram({
         )}
 
         {/* legend */}
-        <g className="text-[9px]">
+        <g className="text-[11px]">
           <text x={PAD_X} y={H - 4} className="fill-sky-600 dark:fill-sky-400">
             ■ top {cursor ? `${cursor.top.toFixed(3)} ksi` : ''}
           </text>
