@@ -5,7 +5,14 @@ import { Stat } from '@/components/ui/stat';
 import { StrainDiagram } from '@/components/diagrams/StrainDiagram';
 import { ChecksTable } from './ChecksTable';
 
-export function ResultsPanel({ analysis }: { analysis: MemberAnalysis }) {
+export function ResultsPanel({
+  analysis,
+  strandMakeup,
+}: {
+  analysis: MemberAnalysis;
+  /** Makeup of the strand group (qty × size), from the design's layers (spec §2.2). */
+  strandMakeup?: { desc: string; qty: number | null; aps: number } | null;
+}) {
   const { flexure, demands, governing, losses, camber, prestress } = analysis;
   const govOk = governing.status === 'pass';
 
@@ -50,7 +57,22 @@ export function ResultsPanel({ analysis }: { analysis: MemberAnalysis }) {
               <Stat label="Net tensile strain εₜ" value={flexure.epsilonT.toFixed(5)} sub={flexure.ductile ? 'tension-controlled' : flexure.transition ? 'transition' : 'compression-controlled'} />
               <Stat label="Mcr" value={formatQuantity(flexure.cracking.McrFt, 'kip-ft', 1)} sub="§24.5 cracking" />
               {prestress.hasStrands && (
-                <Stat label="Effective prestress P" value={formatQuantity(prestress.Pe, 'kip', 1)} sub={`e = ${prestress.e.toFixed(2)} in`} />
+                <Stat
+                  label="Effective prestress P (total)"
+                  value={formatQuantity(prestress.Pe, 'kip', 1)}
+                  sub={
+                    strandMakeup
+                      ? `${strandMakeup.desc} (Aps ${strandMakeup.aps.toFixed(2)} in²) · e = ${prestress.e.toFixed(2)} in`
+                      : `e = ${prestress.e.toFixed(2)} in`
+                  }
+                />
+              )}
+              {prestress.hasStrands && strandMakeup?.qty != null && strandMakeup.qty > 1 && (
+                <Stat
+                  label="P per strand"
+                  value={formatQuantity(prestress.Pe / strandMakeup.qty, 'kip', 1)}
+                  sub={`${strandMakeup.qty} strands`}
+                />
               )}
             </div>
             <div className="flex items-center justify-center">

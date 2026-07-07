@@ -8,6 +8,7 @@
 import { create } from 'zustand';
 import { createEmptyProject, createMemberEntry, createVierendeelEntry, type Project } from '../schema/project';
 import { memberSectionOf, type MemberDesignInput, type MemberSection } from '../design/memberDesign';
+import { DEAD_CASE_ID, type LoadCase, type LoadCombo } from '../schema/loads';
 import { type VierendeelPanelInput } from '../design/vierendeelPanel';
 import { APP_VERSION } from '../appInfo';
 
@@ -39,6 +40,18 @@ export interface ProjectState {
   removeVierendeelPanel: (id: string) => void;
   /** Make a Vierendeel panel the active one shown in the workspace. */
   selectVierendeelPanel: (id: string) => void;
+  /** Replace the project load-case catalog (marks dirty). */
+  setLoadCases: (cases: LoadCase[]) => void;
+  /**
+   * Delete a load case. The protected Dead case is refused. When member loads
+   * reference the case they are deleted too (callers prompt first, §3.1);
+   * returns the number of loads removed, or -1 if the case was protected.
+   */
+  removeLoadCase: (id: string) => number;
+  /** Count member loads (across all members) referencing a case. */
+  countLoadsForCase: (id: string) => number;
+  /** Replace the project load-combination catalog (marks dirty). */
+  setLoadCombos: (combos: LoadCombo[]) => void;
   /** Save the active member's current section into the reusable library; returns its id. */
   saveSectionToLibrary: (name: string) => string;
   /** Copy a library section's geometry onto the active member's design. */
@@ -51,7 +64,7 @@ export interface ProjectState {
   markSaved: () => void;
 }
 
-export const useProjectStore = create<ProjectState>((set) => ({
+export const useProjectStore = create<ProjectState>((set, get) => ({
   project: createEmptyProject(APP_VERSION),
   dirty: false,
 
@@ -136,6 +149,39 @@ export const useProjectStore = create<ProjectState>((set) => ({
 
   selectVierendeelPanel: (id) =>
     set((s) => ({ project: { ...s.project, activeVierendeelId: id }, dirty: true })),
+
+  setLoadCases: (cases) =>
+    set((s) => ({ project: { ...s.project, loadCases: cases }, dirty: true })),
+
+  countLoadsForCase: (id) =>
+    get().project.memberDesigns.reduce(
+      (n, m) => n + m.design.loads.filter((ld) => ld.caseId === id).length,
+      0,
+    ),
+
+  removeLoadCase: (id) => {
+    if (id === DEAD_CASE_ID) return -1;
+    let removed = 0;
+    set((s) => {
+      const memberDesigns = s.project.memberDesigns.map((m) => {
+        const kept = m.design.loads.filter((ld) => ld.caseId !== id);
+        removed += m.design.loads.length - kept.length;
+        return kept.length === m.design.loads.length ? m : { ...m, design: { ...m.design, loads: kept } };
+      });
+      return {
+        project: {
+          ...s.project,
+          loadCases: s.project.loadCases.filter((c) => c.id !== id),
+          memberDesigns,
+        },
+        dirty: true,
+      };
+    });
+    return removed;
+  },
+
+  setLoadCombos: (combos) =>
+    set((s) => ({ project: { ...s.project, loadCombos: combos }, dirty: true })),
 
   saveSectionToLibrary: (name) => {
     const id = crypto.randomUUID();

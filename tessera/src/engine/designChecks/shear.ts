@@ -59,6 +59,33 @@ function lamSqrtPsi(fc: number, lambda: number): number {
   return lambda * Math.sqrt(fc * 1000);
 }
 
+/**
+ * Concrete shear strength Vc (kip) for a demand pair (Vu, Mu) at a section —
+ * the same rule set `shearChecks` applies, extracted so the §5.3 envelope scan
+ * can find the governing station before running the full check battery.
+ */
+export function concreteVc(args: {
+  fc: number;
+  lambda?: number;
+  bw: number;
+  d: number;
+  h: number;
+  dp?: number;
+  Vu: number;
+  Mu: number;
+  prestressed?: boolean;
+}): number {
+  const { fc, lambda = 1, bw, d, h, Vu, Mu, prestressed = false } = args;
+  const ls = lamSqrtPsi(fc, lambda); // psi
+  const lower = (2 * ls * bw * d) / 1000; // kip
+  const upper = (5 * ls * bw * d) / 1000; // kip
+  if (!prestressed) return lower;
+  const dp = Math.max(args.dp ?? d, 0.8 * h);
+  const ratio = Mu > 0 ? Math.min((Vu * dp) / Mu, 1.0) : 1.0;
+  const vcCalc = ((0.6 * ls + 700 * ratio) * bw * d) / 1000; // kip
+  return Math.min(Math.max(vcCalc, lower), upper);
+}
+
 export function shearChecks(input: ShearInput): ShearResult {
   const {
     fc,
@@ -78,15 +105,7 @@ export function shearChecks(input: ShearInput): ShearResult {
   const lower = (2 * ls * bw * d) / 1000; // kip
   const upper = (5 * ls * bw * d) / 1000; // kip
 
-  let Vc: number;
-  if (prestressed) {
-    const dp = Math.max(input.dp ?? d, 0.8 * h);
-    const ratio = Mu > 0 ? Math.min((Vu * dp) / Mu, 1.0) : 1.0;
-    const vcCalc = ((0.6 * ls + 700 * ratio) * bw * d) / 1000; // kip
-    Vc = Math.min(Math.max(vcCalc, lower), upper);
-  } else {
-    Vc = lower; // 2λ√f'c bw d
-  }
+  const Vc = concreteVc({ fc, lambda, bw, d, h, dp: input.dp, Vu, Mu, prestressed });
 
   const Vs = s > 0 ? (Av * fyt * d) / s : 0; // kip, §22.5.8.5.3
   const Vn = Vc + Vs;

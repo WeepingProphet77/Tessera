@@ -4,8 +4,6 @@ import {
   governingStrength,
   serviceValue,
   gravityStrength,
-  memberLoadFactor,
-  MEMBER_LOAD_COMBOS,
   ACI_318_19_STRENGTH,
 } from './loadCombinations';
 
@@ -43,26 +41,5 @@ describe('ACI 318-19 §5.3 load combinations', () => {
     // With negative W (uplift) the 0.9D combo gives the least restoring effect.
     const u6 = ACI_318_19_STRENGTH.find((c) => c.name === 'U6')!;
     expect(combinationValue(u6, { D: 10, W: -15 })).toBeCloseTo(0.9 * 10 - 15, 6);
-  });
-});
-
-describe('memberLoadFactor — scale service result to a gravity combination', () => {
-  const byId = (id: string) => MEMBER_LOAD_COMBOS.find((c) => c.id === id)!.combination;
-
-  it('service (D + L) factor is 1', () => {
-    expect(memberLoadFactor(byId('service'), 2, 1)).toBeCloseTo(1, 9);
-  });
-  it('1.4D factor = 1.4·D / (D + L)', () => {
-    expect(memberLoadFactor(byId('u1'), 2, 1)).toBeCloseTo((1.4 * 2) / 3, 9);
-  });
-  it('1.2D + 1.6L factor = (1.2D + 1.6L) / (D + L)', () => {
-    expect(memberLoadFactor(byId('u2'), 2, 1)).toBeCloseTo((1.2 * 2 + 1.6 * 1) / 3, 9);
-  });
-  it('zero total load → factor 1 (no divide-by-zero)', () => {
-    expect(memberLoadFactor(byId('u2'), 0, 0)).toBe(1);
-  });
-  it('exposes service + two strength combos, service first', () => {
-    expect(MEMBER_LOAD_COMBOS.map((c) => c.id)).toEqual(['service', 'u1', 'u2']);
-    expect(MEMBER_LOAD_COMBOS[0].service).toBe(true);
   });
 });

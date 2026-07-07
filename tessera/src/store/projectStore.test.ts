@@ -124,3 +124,39 @@ describe('projectStore', () => {
     expect(useProjectStore.getState().project.vierendeelPanels).toHaveLength(1);
   });
 });
+
+describe('load case & combination actions (spec §8)', () => {
+  beforeEach(() => {
+    useProjectStore.getState().clearProject();
+  });
+
+  it('setLoadCases replaces the catalog and marks dirty', () => {
+    const s = useProjectStore.getState();
+    s.setLoadCases([...s.project.loadCases, { id: 'lc-x', name: 'Drift snow', type: 'S' }]);
+    const after = useProjectStore.getState();
+    expect(after.project.loadCases.some((c) => c.id === 'lc-x')).toBe(true);
+    expect(after.dirty).toBe(true);
+  });
+
+  it('removeLoadCase refuses the protected Dead case', () => {
+    expect(useProjectStore.getState().removeLoadCase('lc-dead')).toBe(-1);
+    expect(useProjectStore.getState().project.loadCases.some((c) => c.id === 'lc-dead')).toBe(true);
+  });
+
+  it('removeLoadCase cascades member loads referencing the case', () => {
+    const s = useProjectStore.getState();
+    // Default member seeds a live-case load; count then cascade-delete it.
+    expect(s.countLoadsForCase('lc-live')).toBeGreaterThan(0);
+    const removed = s.removeLoadCase('lc-live');
+    expect(removed).toBeGreaterThan(0);
+    const after = useProjectStore.getState().project;
+    expect(after.loadCases.some((c) => c.id === 'lc-live')).toBe(false);
+    expect(after.memberDesigns.every((m) => m.design.loads.every((ld) => ld.caseId !== 'lc-live'))).toBe(true);
+  });
+
+  it('setLoadCombos replaces the catalog (e.g. disabling a built-in)', () => {
+    const s = useProjectStore.getState();
+    s.setLoadCombos(s.project.loadCombos.map((c) => (c.id === 'combo-u1' ? { ...c, enabled: false } : c)));
+    expect(useProjectStore.getState().project.loadCombos.find((c) => c.id === 'combo-u1')?.enabled).toBe(false);
+  });
+});

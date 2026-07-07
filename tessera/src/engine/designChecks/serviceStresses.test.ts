@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { serviceStressChecks, fiberStress, memberStressDistribution } from './serviceStresses';
+import { serviceStressChecks, fiberStress, memberStressStations } from './serviceStresses';
 
 // Rectangular 12×30 in section: A=360, Ig=27000, yt=yb=15.
 const base = {
@@ -64,20 +64,20 @@ describe('serviceStressChecks — options', () => {
   });
 });
 
-describe('memberStressDistribution — fiber stresses along the span', () => {
-  // Parabolic total-service moment: 0 at ends, 3500 kip-in at midspan.
-  const moment = [
-    { x: 0, value: 0 },
-    { x: 60, value: 3500 },
-    { x: 120, value: 0 },
-  ];
-  const dist = memberStressDistribution({
+describe('memberStressStations — fiber stresses along the span', () => {
+  // Parabolic total-service moment: 0 at ends, 3500 kip-in at midspan; the
+  // transfer stage carries the self-weight field Mg(x).
+  const x = [0, 60, 120];
+  const Mtotal = [0, 3500, 0];
+  const Mg = [0, base.Mg, 0];
+  const dist = memberStressStations({
     props: base.props,
     Pi: base.Pi,
     Pe: base.Pe,
     e: base.e,
-    moment,
-    transferRatio: base.Mg / base.Mtotal, // 1500/3500
+    x,
+    Mg,
+    Mtotal,
   });
 
   it('service midspan matches the closed-form fiber stress at full Pe & Mtotal', () => {
@@ -93,8 +93,8 @@ describe('memberStressDistribution — fiber stresses along the span', () => {
     expect(end.bottom).toBeCloseTo(base.Pe / base.props.A + (base.Pe * base.e * base.props.yb) / base.props.Ig, 9);
   });
 
-  it('transfer stage uses Pi and the self-weight-scaled moment (Mg = ratio·Mtotal)', () => {
-    const ref = fiberStress(base.props, base.Pi, base.e, base.Mg); // 1500 = (1500/3500)·3500
+  it('transfer stage uses Pi under the self-weight moment field Mg(x)', () => {
+    const ref = fiberStress(base.props, base.Pi, base.e, base.Mg);
     expect(dist.transfer[1].top).toBeCloseTo(ref.top, 9);
     expect(dist.transfer[1].bottom).toBeCloseTo(ref.bottom, 9);
   });

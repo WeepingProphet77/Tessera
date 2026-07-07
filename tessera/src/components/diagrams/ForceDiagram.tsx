@@ -1,3 +1,5 @@
+import { useRef } from 'react';
+import { Maximize2 } from 'lucide-react';
 import { buildDiagramGeometry } from './forceDiagramGeometry';
 import { interpolateDiagram, type DiagramPoint } from '@/fea/feaDiagrams';
 
@@ -22,6 +24,8 @@ export function ForceDiagram({
   colorClass = 'text-primary',
   cursorXFrac = null,
   onHover,
+  onExpand,
+  supportsX,
 }: {
   points: DiagramPoint[];
   length: number;
@@ -31,7 +35,13 @@ export function ForceDiagram({
   colorClass?: string;
   cursorXFrac?: number | null;
   onHover?: (frac: number | null) => void;
+  /** Opens the expanded inspector; adds the header button + click-on-plot. */
+  onExpand?: () => void;
+  /** Support positions (member coords) marked with triangles on the baseline (§7). */
+  supportsX?: number[];
 }) {
+  // Distinguish a plain click (open the inspector) from the drag-to-scrub gesture.
+  const downAt = useRef<{ x: number; y: number } | null>(null);
   const g = buildDiagramGeometry(points, length, W, H, PAD);
   const peakLabel = g.peak ? `${g.peak.value.toFixed(digits)} ${unit}` : '';
   const labelAnchor = g.peak && g.peak.x > W - 90 ? 'end' : 'start';
@@ -57,25 +67,57 @@ export function ForceDiagram({
 
   return (
     <figure className={colorClass}>
-      <figcaption className="mb-1 flex items-baseline justify-between text-[11px] text-muted-foreground">
+      <figcaption className="mb-1 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
         <span className="font-medium uppercase tracking-wide">{title}</span>
-        {g.peak && (
-          <span className="font-mono tabular-nums">
-            max {Math.abs(g.peak.value).toFixed(digits)} {unit}
-          </span>
-        )}
+        <span className="flex items-center gap-1.5">
+          {g.peak && (
+            <span className="font-mono tabular-nums">
+              max {Math.abs(g.peak.value).toFixed(digits)} {unit}
+            </span>
+          )}
+          {onExpand && (
+            <button
+              type="button"
+              onClick={onExpand}
+              aria-label={`Inspect ${title} diagram`}
+              title="Click to inspect"
+              className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </span>
       </figcaption>
       <svg
         viewBox={`0 0 ${W} ${H}`}
-        className="w-full rounded-md border bg-card touch-none"
+        className={`w-full rounded-md border bg-card touch-none${onExpand ? ' cursor-zoom-in' : ''}`}
         role="img"
-        aria-label={`${title} diagram`}
+        aria-label={`${title} diagram${onExpand ? ' — click to inspect' : ''}`}
         onPointerMove={handleMove}
-        onPointerDown={handleMove}
-        onPointerLeave={() => onHover?.(null)}
+        onPointerDown={(e) => {
+          downAt.current = { x: e.clientX, y: e.clientY };
+          handleMove(e);
+        }}
+        onPointerUp={(e) => {
+          const d = downAt.current;
+          downAt.current = null;
+          if (onExpand && d && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) onExpand();
+        }}
+        onPointerLeave={() => {
+          downAt.current = null;
+          onHover?.(null);
+        }}
       >
         {/* member axis (zero line) */}
         <line x1={PAD} y1={g.baselineY} x2={W - PAD} y2={g.baselineY} className="stroke-border" strokeWidth={1} />
+        {supportsX?.map((sx) => (
+          <polygon
+            key={sx}
+            points={`${g.scaleX(sx)},${g.baselineY} ${g.scaleX(sx) - 4},${g.baselineY + 7} ${g.scaleX(sx) + 4},${g.baselineY + 7}`}
+            className="fill-muted-foreground/70"
+            aria-hidden
+          />
+        ))}
         <path d={g.area} className="fill-current opacity-15" />
         <path d={g.line} className="stroke-current" strokeWidth={1.5} fill="none" />
 
@@ -86,7 +128,7 @@ export function ForceDiagram({
               x={labelX}
               y={g.peak.y < g.baselineY ? g.peak.y - 5 : g.peak.y + 12}
               textAnchor={labelAnchor}
-              className="fill-current font-mono text-[10px]"
+              className="fill-current font-mono text-[11px]"
             >
               {peakLabel}
             </text>
@@ -101,7 +143,7 @@ export function ForceDiagram({
               x={Math.min(Math.max(cursor.px + 5, PAD), W - PAD)}
               y={cursor.py < g.baselineY ? cursor.py - 5 : cursor.py + 12}
               textAnchor={cursor.px > W - 70 ? 'end' : 'start'}
-              className="fill-current font-mono text-[10px]"
+              className="fill-current font-mono text-[11px]"
             >
               {cursor.value.toFixed(digits)} {unit}
             </text>

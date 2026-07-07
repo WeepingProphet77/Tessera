@@ -244,6 +244,130 @@ export function buildVierendeelFrame(p: VierendeelFrameParams): FeaModelInput {
   };
 }
 
+/** One general member load in engine units (kip, kip/in, kip-in; positions in). */
+export type MemberModelLoad =
+  | { kind: 'uniform'; w: number; xStart: number; xEnd: number }
+  | { kind: 'tapered'; wStart: number; wEnd: number; xStart: number; xEnd: number }
+  | { kind: 'point'; P: number; x: number }
+  | { kind: 'moment'; M: number; x: number };
+
+export interface MemberModelParams {
+  /** Member length end-to-end (in). */
+  length: number;
+  E: number;
+  A: number;
+  I: number;
+  /** Supports (in from end I; true = restrained). */
+  supports: Array<{ position: number; dx?: boolean; dy?: boolean; rz?: boolean }>;
+  /** Loads: gravity-positive w/P (down), CCW-positive M (spec §3.2). */
+  loads: MemberModelLoad[];
+  /** Even-grid segment count (default 16; breakpoints are added on top). */
+  segments?: number;
+}
+
+/**
+ * The general designed-member model (spec §5.4): an arbitrary support layout
+ * (multi-span, overhangs, fixed ends) with uniform/tapered (partial), point,
+ * and concentrated-moment loads, mapped onto the FEA schema — partial/tapered
+ * loads → `FeaElementPartialLoadSchema`, point loads → element point loads,
+ * moments → nodal `mz` (nodes are created at every load breakpoint), supports
+ * → `FeaSupportSchema`. This is the WASM-parity twin of the TS solver in
+ * engine/beamModel.ts; tests assert the two agree.
+ */
+export function buildMemberModel(p: MemberModelParams): FeaModelInput {
+  const L = p.length;
+  const segs = Math.max(2, Math.floor(p.segments ?? 16));
+  const xsSet: number[] = [0, L];
+  for (let i = 1; i < segs; i++) xsSet.push((L * i) / segs);
+  for (const s of p.supports) xsSet.push(s.position);
+  for (const ld of p.loads) {
+    if (ld.kind === 'uniform' || ld.kind === 'tapered') xsSet.push(ld.xStart, ld.xEnd);
+    else xsSet.push(ld.x);
+  }
+  const xs: number[] = [];
+  for (const x of xsSet.map((v) => Math.min(L, Math.max(0, v))).sort((a, b) => a - b)) {
+    if (xs.length === 0 || x - xs[xs.length - 1] > 1e-6) xs.push(x);
+  }
+  const nodeId = (i: number) => `n${i}`;
+  const nearest = (x: number) => {
+    let best = 0;
+    for (let i = 1; i < xs.length; i++) if (Math.abs(xs[i] - x) < Math.abs(xs[best] - x)) best = i;
+    return best;
+  };
+
+  const nodes = xs.map((x, i) => ({ id: nodeId(i), x, y: 0 }));
+  const elements = xs.slice(0, -1).map((_, i) => ({
+    id: `e${i}`,
+    nodeI: nodeId(i),
+    nodeJ: nodeId(i + 1),
+    materialId: 'm',
+    sectionId: 's',
+  }));
+
+  const supports = p.supports.map((s) => ({
+    nodeId: nodeId(nearest(s.position)),
+    dx: s.dx ?? false,
+    dy: s.dy ?? false,
+    rz: s.rz ?? false,
+  }));
+
+  const nodalLoads: { nodeId: string; mz: number }[] = [];
+  const elementPointLoads: { elementId: string; at: number; py: number }[] = [];
+  const elementPartialLoads: {
+    elementId: string;
+    a: number;
+    b: number;
+    wy: number;
+    wyEnd: number;
+  }[] = [];
+
+  for (const ld of p.loads) {
+    if (ld.kind === 'moment') {
+      nodalLoads.push({ nodeId: nodeId(nearest(ld.x)), mz: ld.M });
+    } else if (ld.kind === 'point') {
+      // Apply on the element starting at (or containing) the node — at a node
+      // boundary use the element to its right (left at the far end).
+      const ni = nearest(ld.x);
+      const ei = Math.min(ni, elements.length - 1);
+      const x0 = xs[ei];
+      const len = xs[ei + 1] - xs[ei];
+      elementPointLoads.push({ elementId: `e${ei}`, at: Math.min(1, Math.max(0, (ld.x - x0) / len)), py: -ld.P });
+    } else {
+      const w1 = ld.kind === 'uniform' ? ld.w : ld.wStart;
+      const w2 = ld.kind === 'uniform' ? ld.w : ld.wEnd;
+      const a = Math.min(ld.xStart, ld.xEnd);
+      const b = Math.max(ld.xStart, ld.xEnd);
+      if (!(b > a)) continue;
+      const wAt = (x: number) => w1 + ((w2 - w1) * (x - a)) / (b - a);
+      for (let ei = 0; ei < elements.length; ei++) {
+        const lo = Math.max(a, xs[ei]);
+        const hi = Math.min(b, xs[ei + 1]);
+        if (hi - lo <= 1e-9) continue;
+        const len = xs[ei + 1] - xs[ei];
+        elementPartialLoads.push({
+          elementId: `e${ei}`,
+          a: (lo - xs[ei]) / len,
+          b: (hi - xs[ei]) / len,
+          wy: -wAt(lo),
+          wyEnd: -wAt(hi),
+        });
+      }
+    }
+  }
+
+  return {
+    nodes,
+    materials: [{ id: 'm', E: p.E }],
+    sections: [{ id: 's', A: p.A, I: p.I }],
+    elements,
+    supports,
+    nodalLoads,
+    elementLoads: [],
+    elementPointLoads,
+    elementPartialLoads,
+  };
+}
+
 /** A horizontal prismatic beam discretized into `segments` equal elements. */
 export function buildSimpleBeam(params: {
   length: number;

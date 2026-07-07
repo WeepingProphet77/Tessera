@@ -5,7 +5,10 @@ import tailwindcss from '@tailwindcss/vite';
 import { fileURLToPath, URL } from 'node:url';
 
 // GitHub Pages serves this project site under /<repo>/. Keep the dev server at
-// root and only apply the Pages base path for production builds.
+// root and apply the Pages base path for production builds AND `vite preview`
+// (which serves the production dist — Vite resolves preview with command
+// 'serve', so it needs the explicit isPreview check or every hashed asset
+// 404s under /Tessera/ and the e2e suite sees a blank page).
 const PAGES_BASE = '/Tessera/';
 
 // Cache-busting token for the (unhashed) WASM engine files in public/fea. In CI
@@ -13,8 +16,8 @@ const PAGES_BASE = '/Tessera/';
 // never serve a stale feaEngine.wasm from a previous deploy against new glue.
 const ENGINE_VERSION = process.env.GITHUB_SHA?.slice(0, 7) ?? 'dev';
 
-export default defineConfig(({ command }) => ({
-  base: command === 'build' ? PAGES_BASE : '/',
+export default defineConfig(({ command, isPreview }) => ({
+  base: command === 'build' || isPreview ? PAGES_BASE : '/',
   define: {
     __ENGINE_VERSION__: JSON.stringify(ENGINE_VERSION),
   },
