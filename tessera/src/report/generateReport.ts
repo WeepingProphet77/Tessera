@@ -83,7 +83,8 @@ export function generateMemberReport(opts: {
     ["f'c / f'ci", `${design.fc} / ${design.fci} ksi`],
     ['Unit wt / λ', `${design.wc} pcf / ${design.lambda}`],
     ['Span L', `${design.L} ft`],
-    ['Loads (SD / L)', `${design.superDead} / ${design.live} klf`],
+    ['Loads', `${design.loads.length} load(s) + self-weight (schedule below)`],
+    ['Supports', design.supports.map((s) => `${s.position} ft`).join(', ')],
     ['Strands fpi', `${design.fpi} ksi (${design.strandType})`],
     ['Stirrups', `Av=${design.Av} in² @ ${design.stirrupSpacing}" (fyt=${design.fyt})`],
   ];
@@ -119,7 +120,7 @@ export function generateMemberReport(opts: {
   const f = analysis.flexure;
   const resRows: [string, string][] = [
     ['φMn', `${formatQuantity(f.phiMnFt, 'kip-ft', 1)}  (φ=${f.phi.toFixed(2)})`],
-    ['Mu (1.2D+1.6L)', formatQuantity(analysis.demands.Mu / 12, 'kip-ft', 1)],
+    ['Mu (envelope)', `${formatQuantity(analysis.demands.Mu / 12, 'kip-ft', 1)}  (${analysis.demands.combo})`],
     ['Neutral axis c / a', `${f.c.toFixed(2)} / ${f.a.toFixed(2)} in`],
     ['εt (net tensile)', `${f.epsilonT.toFixed(5)} (${f.ductile ? 'tension-ctrl' : f.transition ? 'transition' : 'comp-ctrl'})`],
     ['Mcr', formatQuantity(f.cracking.McrFt, 'kip-ft', 1)],

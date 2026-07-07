@@ -39,6 +39,16 @@ export interface CamberInput {
   wLive?: number; // live load (kip/in)
   /** Deflection-limit denominators (ACI Table 24.2.2). Defaults: live L/360, long-term L/240. */
   limits?: { live?: number; longTerm?: number };
+  /**
+   * Solver-computed instantaneous deflections (in, downward-positive
+   * magnitudes) evaluated with the SERVICE modulus Ec (spec §5.3). When
+   * present these replace the closed-form 5wL⁴/384EI family — general
+   * loads/supports; `self` is internally rescaled to Eci for the release
+   * stage. The prestress camber term keeps its closed form (straight tendon).
+   */
+  solverDeflectionsEc?: { self: number; superDead: number; live: number };
+  /** Governing span for the L/Δ limit checks (in); defaults to L (§5.3). */
+  spanForLimits?: number;
 }
 
 export interface CamberResult {
@@ -77,11 +87,16 @@ export function camberDeflection(input: CamberInput): CamberResult {
   } = input;
   const liveLimit = limits.live ?? 360;
   const longTermLimit = limits.longTerm ?? 240;
+  const span = input.spanForLimits ?? L;
+  const solved = input.solverDeflectionsEc;
 
   const prestressCamber = (Pi * e * L * L) / (8 * Eci * Ig); // +up
-  const selfWeightDeflection = simpleSpanUniform(wSelf, L, Eci, Ig); // down magnitude
-  const superDeadDeflection = simpleSpanUniform(wSuperDead, L, Ec, Ig); // down magnitude
-  const liveDeflection = simpleSpanUniform(wLive, L, Ec, Ig); // down magnitude
+  // Applied-load terms: solver deflections when supplied (general loads &
+  // supports), otherwise the closed-form simple-span family. Self-weight acts
+  // at release on Eci — the solver value (Ec basis) is rescaled by Ec/Eci.
+  const selfWeightDeflection = solved != null ? solved.self * (Ec / Eci) : simpleSpanUniform(wSelf, L, Eci, Ig); // down magnitude
+  const superDeadDeflection = solved != null ? solved.superDead : simpleSpanUniform(wSuperDead, L, Ec, Ig); // down magnitude
+  const liveDeflection = solved != null ? solved.live : simpleSpanUniform(wLive, L, Ec, Ig); // down magnitude
 
   const camberAtRelease = prestressCamber - selfWeightDeflection;
   const camberAtErection =
@@ -100,10 +115,11 @@ export function camberDeflection(input: CamberInput): CamberResult {
       id: 'deflection-live',
       label: 'Immediate live-load deflection',
       clause: 'ACI 318-19 Table 24.2.2',
-      formula: `Δ_live = 5·wL·L⁴/(384·Ec·Ig) ≤ L/${liveLimit}`,
+      formula: solved != null ? `max |Δ_live| (elastic solve) ≤ L/${liveLimit}` : `Δ_live = 5·wL·L⁴/(384·Ec·Ig) ≤ L/${liveLimit}`,
       demand: liveDeflection,
-      capacity: L / liveLimit,
+      capacity: span / liveLimit,
       unit: 'in',
+      note: span !== L ? `L = governing span ${(span / 12).toFixed(2)} ft (max support-to-support distance).` : undefined,
     }),
     check({
       id: 'deflection-longterm',
@@ -111,12 +127,12 @@ export function camberDeflection(input: CamberInput): CamberResult {
       clause: 'ACI 318-19 Table 24.2.2 (PCI multipliers)',
       formula: `max(0, −Δ_final) ≤ L/${longTermLimit}`,
       demand: longTermDownward,
-      capacity: L / longTermLimit,
+      capacity: span / longTermLimit,
       unit: 'in',
       note:
-        finalCamber >= 0
+        (finalCamber >= 0
           ? `Member retains net upward camber of ${finalCamber.toFixed(3)} in at final.`
-          : undefined,
+          : '') + (span !== L ? ` L = governing span ${(span / 12).toFixed(2)} ft.` : '') || undefined,
     }),
   ];
 

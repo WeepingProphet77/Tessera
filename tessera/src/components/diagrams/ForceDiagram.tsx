@@ -25,6 +25,7 @@ export function ForceDiagram({
   cursorXFrac = null,
   onHover,
   onExpand,
+  supportsX,
 }: {
   points: DiagramPoint[];
   length: number;
@@ -36,6 +37,8 @@ export function ForceDiagram({
   onHover?: (frac: number | null) => void;
   /** Opens the expanded inspector; adds the header button + click-on-plot. */
   onExpand?: () => void;
+  /** Support positions (member coords) marked with triangles on the baseline (§7). */
+  supportsX?: number[];
 }) {
   // Distinguish a plain click (open the inspector) from the drag-to-scrub gesture.
   const downAt = useRef<{ x: number; y: number } | null>(null);
@@ -107,6 +110,14 @@ export function ForceDiagram({
       >
         {/* member axis (zero line) */}
         <line x1={PAD} y1={g.baselineY} x2={W - PAD} y2={g.baselineY} className="stroke-border" strokeWidth={1} />
+        {supportsX?.map((sx) => (
+          <polygon
+            key={sx}
+            points={`${g.scaleX(sx)},${g.baselineY} ${g.scaleX(sx) - 4},${g.baselineY + 7} ${g.scaleX(sx) + 4},${g.baselineY + 7}`}
+            className="fill-muted-foreground/70"
+            aria-hidden
+          />
+        ))}
         <path d={g.area} className="fill-current opacity-15" />
         <path d={g.line} className="stroke-current" strokeWidth={1.5} fill="none" />
 

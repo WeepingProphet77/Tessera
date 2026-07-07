@@ -31,9 +31,20 @@ describe('memberDesign', () => {
   });
 
   it('converts display units (ft span, klf loads) to engine units (in, kip/in)', () => {
-    const input = designToInput({ ...defaultMemberDesign(), L: 30, superDead: 1.2, live: 0 });
+    const input = designToInput({
+      ...defaultMemberDesign(),
+      L: 30,
+      loads: [{ id: 'l1', caseId: 'lc-sdl', kind: 'uniform', w: 1.2, xStart: 0, xEnd: 30 }],
+    });
     expect(input.L).toBe(360); // 30 ft → in
-    expect(input.loads.superDead).toBeCloseTo(0.1, 9); // 1.2 klf → kip/in
+    const ld = input.memberLoads![0];
+    expect(ld.kind).toBe('uniform');
+    if (ld.kind === 'uniform') {
+      expect(ld.w).toBeCloseTo(0.1, 9); // 1.2 klf → kip/in
+      expect(ld.xEnd).toBe(360); // ft → in
+    }
+    // supports ft → in
+    expect(input.supports![1].position).toBe(360);
   });
 
   it('rectangular maps flange to full depth (rectangular behavior)', () => {
@@ -43,18 +54,32 @@ describe('memberDesign', () => {
     expect(input.section.hf).toBe(30);
   });
 
-  it('maps wind/seismic (klf → kip/in) into the load set', () => {
-    const input = designToInput({ ...defaultMemberDesign(), wind: 1.2, seismic: 0.6 });
-    expect(input.loads.wind).toBeCloseTo(0.1, 9);
-    expect(input.loads.seismic).toBeCloseTo(0.05, 9);
+  it('maps point and moment loads (kip, kip-ft → kip, kip-in; ft → in)', () => {
+    const input = designToInput({
+      ...defaultMemberDesign(),
+      loads: [
+        { id: 'p1', caseId: 'lc-live', kind: 'point', P: 10, x: 15 },
+        { id: 'm1', caseId: 'lc-live', kind: 'moment', M: 20, x: 10 },
+      ],
+    });
+    const [p, m] = input.memberLoads!;
+    expect(p).toMatchObject({ kind: 'point', P: 10, x: 180 });
+    expect(m).toMatchObject({ kind: 'moment', M: 240, x: 120 });
   });
 
   it('a dominant wind load selects a wind combination and raises Mu', () => {
-    const base = { ...defaultMemberDesign(), superDead: 0.1, live: 0.1 };
-    const calm = analyzeMember(designToInput(base));
-    const windy = analyzeMember(designToInput({ ...base, wind: 5 }));
+    const mk = (windKlf: number) => ({
+      ...defaultMemberDesign(),
+      loads: [
+        { id: 'l1', caseId: 'lc-sdl', kind: 'uniform' as const, w: 0.1, xStart: 0, xEnd: 30 },
+        { id: 'l2', caseId: 'lc-live', kind: 'uniform' as const, w: 0.1, xStart: 0, xEnd: 30 },
+        ...(windKlf ? [{ id: 'l3', caseId: 'lc-wind', kind: 'uniform' as const, w: windKlf, xStart: 0, xEnd: 30 }] : []),
+      ],
+    });
+    const calm = analyzeMember(designToInput(mk(0)));
+    const windy = analyzeMember(designToInput(mk(5)));
     expect(windy.demands.Mu).toBeGreaterThan(calm.demands.Mu);
-    expect(windy.demands.combo).toBe('U4'); // 1.2D + 1.0W + 1.0L (§5.3.1(d))
+    expect(windy.demands.combo).toContain('U4'); // 1.2D + 1.0W + 1.0L (§5.3.1(d))
   });
 });
 

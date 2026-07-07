@@ -2,28 +2,25 @@
  * Expanded diagram inspector (spec §6.2): a large modal view of one member
  * diagram with real axes (station ticks in ft, value ticks + gridlines + unit),
  * min/max annotations, support markers, a position slider synced with pointer
- * scrubbing, and a data-rich readout at the cursor (x, V, M, Δ, θ, N, and the
- * top/bottom fiber stresses when prestress data exists), plus the support
+ * scrubbing, and a data-rich readout at the cursor (x, V, M, Δ, slope θ, the
+ * top/bottom fiber stresses when prestress data exists, and — in Envelope mode
+ * — the combination governing the moment at the cursor), plus the support
  * reactions table for the force quantities.
  *
- * Built on the same solved diagram data as the small cards; demands (V/M/Δ/θ/N)
- * scale by the selected gravity combination, fiber stresses stay at service.
+ * Fed by the same per-case/per-combo solve as the design checks (§5.4); the
+ * modal has its own combination selector (real project combos + Envelope).
  */
 import { useMemo, useState } from 'react';
 import { Modal } from '@/components/ui/modal';
 import { buildDiagramGeometry } from './forceDiagramGeometry';
-import { interpolateDiagram, type DiagramPoint, type SupportReaction } from '@/fea/feaDiagrams';
-import type { AssembledBeam } from '@/fea/feaDiagrams';
+import { interpolateDiagram, type DiagramPoint } from '@/fea/feaDiagrams';
 import type { StressStation } from '@/engine/designChecks/serviceStresses';
-import { MEMBER_LOAD_COMBOS, memberLoadFactor } from '@/engine/loadCombinations';
+import type { MemberBeamResults } from '@/engine/analyzeMember';
 import type { MemberStressInputs } from '@/components/results/MemberForceDiagrams';
 
 export type InspectorQuantity = 'shear' | 'moment' | 'deflection' | 'transfer' | 'service';
 
-const QUANTITY_META: Record<
-  InspectorQuantity,
-  { title: string; unit: string; digits: number; colorClass: string }
-> = {
+const QUANTITY_META: Record<InspectorQuantity, { title: string; unit: string; digits: number; colorClass: string }> = {
   shear: { title: 'Shear V', unit: 'kip', digits: 2, colorClass: 'text-sky-600 dark:text-sky-400' },
   moment: { title: 'Moment M', unit: 'kip-ft', digits: 2, colorClass: 'text-primary' },
   deflection: { title: 'Deflection Δ', unit: 'in', digits: 3, colorClass: 'text-emerald-600 dark:text-emerald-400' },
@@ -31,12 +28,13 @@ const QUANTITY_META: Record<
   service: { title: 'Fiber stresses — service (Pe, total)', unit: 'ksi', digits: 3, colorClass: 'text-primary' },
 };
 
+const ENVELOPE_ID = 'envelope';
 const W = 900;
 const H = 420;
 const PAD = 56;
 
-const scaleValues = (pts: DiagramPoint[], k: number): DiagramPoint[] =>
-  pts.map((p) => ({ x: p.x, value: p.value * k }));
+const toPoints = (x: number[], values: number[], k = 1): DiagramPoint[] =>
+  x.map((xi, i) => ({ x: xi, value: values[i] * k }));
 
 /** A 'nice' 1/2/5 step so tick labels land on round numbers. */
 function niceStep(rough: number): number {
@@ -50,9 +48,7 @@ export function DiagramInspector({
   open,
   onClose,
   quantity,
-  diagram,
-  reactions,
-  loads,
+  beam,
   initialComboId,
   stress,
   stressDist,
@@ -60,48 +56,60 @@ export function DiagramInspector({
   open: boolean;
   onClose: () => void;
   quantity: InspectorQuantity;
-  /** Solved member diagrams (in, kip, kip-in, rad). */
-  diagram: AssembledBeam;
-  reactions: SupportReaction[];
-  /** Dead/live components (kip/in) → enables the combination selector. */
-  loads?: { dead: number; live: number };
+  beam: MemberBeamResults;
   initialComboId?: string;
   /** Prestress/section data (fiber-stress readout + stress charts). */
   stress?: MemberStressInputs;
   stressDist?: { transfer: StressStation[]; service: StressStation[] } | null;
 }) {
-  const [comboId, setComboId] = useState(initialComboId ?? 'service');
+  const [comboId, setComboId] = useState(initialComboId ?? 'combo-service-dl');
   const [cursorFrac, setCursorFrac] = useState(0.5);
 
-  const combo = MEMBER_LOAD_COMBOS.find((c) => c.id === comboId) ?? MEMBER_LOAD_COMBOS[0];
-  const factor = loads ? memberLoadFactor(combo.combination, loads.dead, loads.live) : 1;
+  const combo = comboId === ENVELOPE_ID ? null : beam.combos.find((c) => c.id === comboId) ?? beam.combos[0];
   const meta = QUANTITY_META[quantity];
   const isStress = quantity === 'transfer' || quantity === 'service';
-  const L = diagram.length;
+  const L = beam.x.length ? beam.x[beam.x.length - 1] : 0;
   const lengthFt = L / 12;
+  const strength = useMemo(() => beam.combos.filter((c) => c.kind === 'strength' && c.enabled), [beam]);
 
-  // Display-unit series for the plotted quantity (stress stages keep service level).
+  const envSeries = (key: 'V' | 'M' | 'defl' | 'theta'): number[] =>
+    beam.x.map((_, i) => {
+      let best = 0;
+      for (const c of strength) if (Math.abs(c[key][i]) > Math.abs(best)) best = c[key][i];
+      return best;
+    });
+
+  const raw = useMemo(
+    () => ({
+      V: combo ? combo.V : envSeries('V'),
+      M: combo ? combo.M : envSeries('M'),
+      defl: combo ? combo.defl : envSeries('defl'),
+      theta: combo ? combo.theta : envSeries('theta'),
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [beam, combo, strength],
+  );
+
   const series = useMemo(() => {
     switch (quantity) {
       case 'shear':
-        return scaleValues(diagram.shear, factor);
+        return toPoints(beam.x, raw.V);
       case 'moment':
-        return scaleValues(diagram.moment, factor / 12);
+        return toPoints(beam.x, raw.M, 1 / 12);
       case 'deflection':
-        return scaleValues(diagram.deflection, factor);
+        return toPoints(beam.x, raw.defl);
       default:
         return [];
     }
-  }, [quantity, diagram, factor]);
+  }, [quantity, beam.x, raw]);
 
   const x = cursorFrac * L;
   const readout = {
     xFt: x / 12,
-    V: interpolateDiagram(diagram.shear, x) * factor,
-    Mft: (interpolateDiagram(diagram.moment, x) / 12) * factor,
-    defl: interpolateDiagram(diagram.deflection, x) * factor,
-    theta: interpolateDiagram(diagram.rotation, x) * factor,
-    N: interpolateDiagram(diagram.axial, x) * factor,
+    V: interpolateDiagram(toPoints(beam.x, raw.V), x),
+    Mft: interpolateDiagram(toPoints(beam.x, raw.M, 1 / 12), x),
+    defl: interpolateDiagram(toPoints(beam.x, raw.defl), x),
+    theta: interpolateDiagram(toPoints(beam.x, raw.theta), x),
   };
   const stressAt = (stations: StressStation[] | undefined) =>
     stations && stations.length
@@ -113,13 +121,38 @@ export function DiagramInspector({
   const transferAt = stressAt(stressDist?.transfer);
   const serviceAt = stressAt(stressDist?.service);
 
+  // Envelope mode: which combination governs the moment at the cursor (§6.2).
+  const governingAtCursor = useMemo(() => {
+    if (combo) return null;
+    let iNear = 0;
+    for (let i = 1; i < beam.x.length; i++) if (Math.abs(beam.x[i] - x) < Math.abs(beam.x[iNear] - x)) iNear = i;
+    const id =
+      Math.abs(beam.envelope.Mmax[iNear]) >= Math.abs(beam.envelope.Mmin[iNear])
+        ? beam.envelope.MmaxCombo[iNear]
+        : beam.envelope.MminCombo[iNear];
+    return id ? beam.combos.find((c) => c.id === id)?.name ?? id : null;
+  }, [combo, beam, x]);
+
   // x-axis ticks on round ft stations.
   const xStepFt = niceStep(lengthFt / 8);
   const xTicksFt: number[] = [];
   for (let t = 0; t <= lengthFt + 1e-9; t += xStepFt) xTicksFt.push(t);
   if (xTicksFt[xTicksFt.length - 1] < lengthFt - 1e-9) xTicksFt.push(lengthFt);
 
-  const supportsX = reactions.map((r) => r.x);
+  const supportsX = beam.supports.map((s) => s.position);
+  const reactions = combo
+    ? combo.reactions
+    : strength.length
+      ? strength[0].reactions.map((r0, i) => {
+          let R = 0;
+          let M = 0;
+          for (const c of strength) {
+            if (Math.abs(c.reactions[i].R) > Math.abs(R)) R = c.reactions[i].R;
+            if (Math.abs(c.reactions[i].M) > Math.abs(M)) M = c.reactions[i].M;
+          }
+          return { position: r0.position, R, M };
+        })
+      : [];
 
   const handlePointer = (e: React.PointerEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -128,7 +161,7 @@ export function DiagramInspector({
     setCursorFrac(Math.min(1, Math.max(0, (px - PAD) / (W - 2 * PAD))));
   };
 
-  // Fine keyboard step ≈ one station (or 0.1 ft, whichever is coarser); Shift ×10.
+  // Fine keyboard step ≈ 0.1 ft (or one grid station); Shift ×10.
   const fineStep = Math.max(0.1 / Math.max(lengthFt, 0.1), 1 / 400);
   const onSliderKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (!e.shiftKey) return;
@@ -146,32 +179,32 @@ export function DiagramInspector({
         <span>
           {meta.title}
           <span className="ml-2 font-normal text-muted-foreground">
-            {isStress ? 'service level (unfactored)' : combo.label}
+            {isStress ? 'service level (unfactored)' : combo ? combo.name : 'Envelope (strength)'}
           </span>
         </span>
       }
     >
       <div className="space-y-4">
         {/* combination selector (demands only; stresses stay at service) */}
-        {loads && !isStress && (
+        {!isStress && (
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="text-muted-foreground">Load combination:</span>
-            <div className="inline-flex overflow-hidden rounded-md border">
-              {MEMBER_LOAD_COMBOS.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => setComboId(c.id)}
-                  title={c.clause}
-                  className={`px-2.5 py-1 font-mono transition-colors ${
-                    c.id === comboId ? 'bg-primary text-primary-foreground' : 'bg-card hover:bg-muted'
-                  }`}
-                >
-                  {c.label}
-                </button>
+            <label className="text-muted-foreground" htmlFor="inspector-combo">
+              Load combination:
+            </label>
+            <select
+              id="inspector-combo"
+              className="rounded-md border bg-card px-2 py-1 font-mono"
+              value={comboId}
+              onChange={(e) => setComboId(e.target.value)}
+            >
+              <option value={ENVELOPE_ID}>Envelope (strength)</option>
+              {beam.combos.map((c) => (
+                <option key={c.id} value={c.id} disabled={!c.enabled && c.kind === 'strength'}>
+                  {c.name}
+                  {!c.enabled ? ' (disabled)' : ''}
+                </option>
               ))}
-            </div>
-            {!combo.service && <span className="text-muted-foreground">factored ×{factor.toFixed(2)}</span>}
+            </select>
           </div>
         )}
 
@@ -226,25 +259,21 @@ export function DiagramInspector({
           <ReadoutItem label="Moment M" value={`${readout.Mft.toFixed(2)} kip-ft`} className="text-primary" />
           <ReadoutItem label="Deflection Δ" value={`${readout.defl.toFixed(3)} in`} className="text-emerald-600 dark:text-emerald-400" />
           <ReadoutItem label="Slope θ" value={`${readout.theta.toExponential(3)} rad`} />
-          <ReadoutItem label="Axial N" value={`${readout.N.toFixed(2)} kip`} />
+          {governingAtCursor && <ReadoutItem label="Governs M here" value={governingAtCursor} />}
           {transferAt && (
-            <ReadoutItem
-              label="Transfer top / bot"
-              value={`${transferAt.top.toFixed(3)} / ${transferAt.bottom.toFixed(3)} ksi`}
-            />
+            <ReadoutItem label="Transfer top / bot" value={`${transferAt.top.toFixed(3)} / ${transferAt.bottom.toFixed(3)} ksi`} />
           )}
           {serviceAt && (
-            <ReadoutItem
-              label="Service top / bot"
-              value={`${serviceAt.top.toFixed(3)} / ${serviceAt.bottom.toFixed(3)} ksi`}
-            />
+            <ReadoutItem label="Service top / bot" value={`${serviceAt.top.toFixed(3)} / ${serviceAt.bottom.toFixed(3)} ksi`} />
           )}
         </dl>
 
         {/* support reactions (force quantities) */}
         {!isStress && reactions.length > 0 && (
           <div>
-            <div className="mb-1 text-[11px] uppercase tracking-wide text-muted-foreground">Support reactions</div>
+            <div className="mb-1 text-[11px] uppercase tracking-wide text-muted-foreground">
+              Support reactions{combo ? '' : ' — envelope max |R|'}
+            </div>
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b text-muted-foreground">
@@ -256,11 +285,11 @@ export function DiagramInspector({
               </thead>
               <tbody className="font-mono tabular-nums">
                 {reactions.map((r, i) => (
-                  <tr key={r.nodeId} className="border-b border-border/50">
+                  <tr key={`${r.position}-${i}`} className="border-b border-border/50">
                     <td className="py-1 pr-4">{i + 1}</td>
-                    <td className="py-1 pr-4">{(r.x / 12).toFixed(2)} ft</td>
-                    <td className="py-1 pr-4">{(r.fy * factor).toFixed(2)} kip</td>
-                    <td className="py-1">{Math.abs(r.mz) > 1e-6 ? `${((r.mz / 12) * factor).toFixed(2)} kip-ft` : '—'}</td>
+                    <td className="py-1 pr-4">{(r.position / 12).toFixed(2)} ft</td>
+                    <td className="py-1 pr-4">{r.R.toFixed(2)} kip</td>
+                    <td className="py-1">{Math.abs(r.M) > 1e-6 ? `${(r.M / 12).toFixed(2)} kip-ft` : '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -284,11 +313,7 @@ function ReadoutItem({ label, value, className = '' }: { label: string; value: s
 /** Support glyph: a small triangle sitting under the baseline. */
 function SupportMarker({ px, y }: { px: number; y: number }) {
   return (
-    <polygon
-      points={`${px},${y} ${px - 7},${y + 12} ${px + 7},${y + 12}`}
-      className="fill-muted-foreground/70"
-      aria-hidden
-    />
+    <polygon points={`${px},${y} ${px - 7},${y + 12} ${px + 7},${y + 12}`} className="fill-muted-foreground/70" aria-hidden />
   );
 }
 
@@ -352,7 +377,6 @@ function ForceInspectorChart({
         onPointerMove={(e) => e.buttons > 0 && onPointer(e)}
         onPointerDown={onPointer}
       >
-        {/* gridlines + ticks */}
         {xTicksFt.map((t) => (
           <g key={`x${t}`}>
             <line x1={g.scaleX(t * 12)} y1={PAD} x2={g.scaleX(t * 12)} y2={H - PAD} stroke="var(--border)" strokeWidth={0.5} />

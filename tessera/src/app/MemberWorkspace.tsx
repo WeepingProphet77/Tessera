@@ -5,13 +5,17 @@ import {
   defaultMemberDesign,
   designToInput,
   gradeOptions,
+  memberModelErrors,
   reinfRowArea,
+  remapDesignSpan,
   sectionCenterX,
   strandGroupSummary,
   type MemberDesignInput,
   type ReinfRow,
 } from '@/design/memberDesign';
 import { sizesForKind, sizeById } from '@/design/reinfSizes';
+import { LoadsEditor } from '@/app/member/LoadsEditor';
+import { SupportsEditor } from '@/app/member/SupportsEditor';
 import { parseDxf, UNIT_SCALE_TO_INCHES } from '@/dxf/dxfParser';
 import { dxfRingsToSection } from '@/dxf/dxfGeometry';
 import { analyzeMember, type MemberAnalysis } from '@/engine/analyzeMember';
@@ -37,7 +41,6 @@ import { MomentCurvatureChart } from '@/components/diagrams/MomentCurvatureChart
 import { InteractionDiagram } from '@/components/diagrams/InteractionDiagram';
 import { buildMomentCurvatureSpec } from '@/fea/momentCurvatureSpec';
 import { useMomentCurvature } from '@/fea/useMomentCurvature';
-import { useMemberDiagrams } from '@/fea/useMemberDiagrams';
 import { momentCurvatureMetrics, ductilityClass } from '@/fea/momentCurvatureMetrics';
 import { ResultsPanel } from '@/components/results/ResultsPanel';
 import { MemberForceDiagrams } from '@/components/results/MemberForceDiagrams';
@@ -52,13 +55,25 @@ export function MemberWorkspace() {
   const saveSectionToLibrary = useProjectStore((s) => s.saveSectionToLibrary);
   const applyLibrarySection = useProjectStore((s) => s.applyLibrarySection);
 
+  const loadCases = useProjectStore((s) => s.project.loadCases);
+  const loadCombos = useProjectStore((s) => s.project.loadCombos);
+
   const activeEntry = memberDesigns.find((m) => m.id === activeMemberId) ?? memberDesigns[0];
   const design = activeEntry?.design ?? defaultMemberDesign();
 
   const set = <K extends keyof MemberDesignInput>(key: K, value: MemberDesignInput[K]) =>
     setDesign({ [key]: value } as Partial<MemberDesignInput>);
+  // Length edits carry end-anchored loads/supports along (full-span stays full-span).
+  const setLength = (newL: number) => {
+    if (!(newL > 0)) return;
+    setDesign({ L: newL, ...remapDesignSpan(design, newL) });
+  };
 
-  const input = useMemo(() => designToInput(design), [design]);
+  const modelErrors = useMemo(() => memberModelErrors(design), [design]);
+  const input = useMemo(
+    () => designToInput(design, { cases: loadCases, combos: loadCombos }),
+    [design, loadCases, loadCombos],
+  );
   const analysis = useMemo((): { ok: true; value: MemberAnalysis } | { ok: false; error: string } => {
     try {
       return { ok: true, value: analyzeMember(input) };
@@ -124,20 +139,21 @@ export function MemberWorkspace() {
   }, [isPM, input.section, design.layers, design.fc]);
   const momentCurvature = useMomentCurvature(mcSpec);
 
-  // Solved beam diagrams (shear/moment/deflection) — also feed the 3D deformed-shape
-  // overlay. Same simply-supported model the force-diagram card uses. Inputs are the
-  // scalars the hook depends on; an invalid (non-ok) analysis resolves to idle.
-  const memberDiagrams = useMemberDiagrams(
-    analysis.ok
-      ? {
-          lengthIn: design.L * 12,
-          E: analysis.value.properties.Ec,
-          A: analysis.value.properties.A,
-          I: analysis.value.properties.Ig,
-          w: analysis.value.properties.wSelf + (design.superDead + design.live) / 12,
-        }
-      : { lengthIn: 0, E: 0, A: 0, I: 0, w: 0 },
-  );
+  // Deformed-shape / moment overlay for the 3D view: the service D + L combo of
+  // the solved member model — the same per-case solve the checks use (§5.4).
+  const serviceDiagrams = useMemo(() => {
+    if (!analysis.ok) return null;
+    const beam = analysis.value.beam;
+    const combo =
+      beam.combos.find((c) => c.id === 'combo-service-dl') ??
+      beam.combos.find((c) => c.kind === 'service') ??
+      beam.combos[0];
+    if (!combo) return null;
+    return {
+      deflection: beam.x.map((x, i) => ({ x, value: combo.defl[i] })),
+      moment: beam.x.map((x, i) => ({ x, value: combo.M[i] })),
+    };
+  }, [analysis]);
 
   // Curvature-ductility flag (μ = φu/φy) derived from the M–φ result, surfaced as
   // an indicative classification on the member results.
@@ -361,19 +377,51 @@ export function MemberWorkspace() {
 
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-base">Materials, span &amp; loads</CardTitle>
+            <CardTitle className="text-base">Materials &amp; length</CardTitle>
           </CardHeader>
           <CardContent className="grid grid-cols-2 gap-3">
             <NumberField label="f′c" value={design.fc} onChange={(v) => set('fc', v)} suffix="ksi" positive />
             <NumberField label="f′ci (transfer)" value={design.fci} onChange={(v) => set('fci', v)} suffix="ksi" positive />
             <NumberField label="Unit weight wc" value={design.wc} onChange={(v) => set('wc', v)} suffix="pcf" positive />
             <NumberField label="λ (lightweight)" value={design.lambda} onChange={(v) => set('lambda', v)} positive />
-            <NumberField label="Span L" value={design.L} onChange={(v) => set('L', v)} suffix="ft" positive />
-            <div />
-            <NumberField label="Superimposed dead" value={design.superDead} onChange={(v) => set('superDead', v)} suffix="klf" />
-            <NumberField label="Live load" value={design.live} onChange={(v) => set('live', v)} suffix="klf" />
-            <NumberField label="Wind W" value={design.wind} onChange={(v) => set('wind', v)} suffix="klf" />
-            <NumberField label="Seismic E" value={design.seismic} onChange={(v) => set('seismic', v)} suffix="klf" />
+            <NumberField label="Member length L" value={design.L} onChange={setLength} suffix="ft" positive />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">Loads</CardTitle>
+            <CardDescription>
+              Every load carries a case; combinations factor the cases (ACI 318-19 §5.3).
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <LoadsEditor
+              loads={design.loads}
+              L={design.L}
+              cases={loadCases}
+              selfWeightKlf={analysis.ok ? analysis.value.properties.wSelf * 12 : 0}
+              errors={modelErrors.loads}
+              onChange={(loads) => set('loads', loads)}
+            />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">Supports</CardTitle>
+            <CardDescription>
+              Move, add, or fix supports — multi-span, overhangs, and cantilevers are supported.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <SupportsEditor
+              supports={design.supports}
+              L={design.L}
+              errors={modelErrors.supports}
+              stability={modelErrors.stability}
+              onChange={(supports) => set('supports', supports)}
+            />
           </CardContent>
         </Card>
 
@@ -552,22 +600,14 @@ export function MemberWorkspace() {
                   section={input.section}
                   lengthIn={input.L}
                   layers={input.layers}
-                  deflection={memberDiagrams.diagram?.deflection}
-                  moment={memberDiagrams.diagram?.moment}
+                  deflection={serviceDiagrams?.deflection}
+                  moment={serviceDiagrams?.moment}
                 />
               </CardContent>
             </Card>
 
             <MemberForceDiagrams
-              lengthFt={design.L}
-              E={analysis.value.properties.Ec}
-              A={analysis.value.properties.A}
-              I={analysis.value.properties.Ig}
-              w={analysis.value.properties.wSelf + (design.superDead + design.live) / 12}
-              loads={{
-                dead: analysis.value.properties.wSelf + design.superDead / 12,
-                live: design.live / 12,
-              }}
+              beam={analysis.value.beam}
               stress={
                 analysis.value.stresses
                   ? {
@@ -580,10 +620,6 @@ export function MemberWorkspace() {
                       Pi: analysis.value.prestress.Pi,
                       Pe: analysis.value.prestress.Pe,
                       e: analysis.value.prestress.e,
-                      transferRatio:
-                        analysis.value.demands.Mtotal !== 0
-                          ? analysis.value.demands.Mg / analysis.value.demands.Mtotal
-                          : 0,
                       transferCompression: analysis.value.stresses.allowables.transferCompression,
                       transferTension: analysis.value.stresses.allowables.transferTension,
                       serviceCompression: analysis.value.stresses.allowables.serviceCompressionTotal,

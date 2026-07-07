@@ -284,6 +284,17 @@ export function normalizeFeaModel(input: FeaModelInput): FeaModel {
   return model;
 }
 
+/**
+ * True when the model uses element point or partial (trapezoid) loads — load
+ * types the Eigen ORACLE solver (`fea/src/fea_solver.cpp`) silently ignores
+ * (spec §5.4). Any consumer of the oracle MUST refuse such models (report
+ * "engine unavailable" / skip the cross-check) rather than accept a silently
+ * wrong answer; the production OpenSees engine supports them fully.
+ */
+export function modelRequiresFullLoadSupport(model: FeaModelInput | FeaModel): boolean {
+  return (model.elementPointLoads?.length ?? 0) > 0 || (model.elementPartialLoads?.length ?? 0) > 0;
+}
+
 // ===========================================================================
 // Fiber-section moment–curvature (build spec §2.2 — nonlinear capacity)
 // ===========================================================================

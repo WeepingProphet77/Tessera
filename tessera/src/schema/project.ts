@@ -12,11 +12,16 @@
  */
 import { z } from 'zod';
 import { MemberSchema, SectionSchema } from './domain';
+import { LoadCaseSchema, LoadComboSchema, defaultLoadCases, defaultLoadCombos } from './loads';
 import { MemberDesignSchema, MemberSectionSchema, defaultMemberDesign } from '../design/memberDesign';
 import { VierendeelPanelSchema, defaultVierendeelPanel } from '../design/vierendeelPanel';
 
-/** Current schema version. Bumped whenever the persisted shape changes. */
-export const CURRENT_SCHEMA_VERSION = 4;
+/**
+ * Current schema version. Bumped whenever the persisted shape changes.
+ * v5: real load-case/combination catalogs + per-member loads[]/supports[]
+ * replacing the four scalar loads (spec §3.4).
+ */
+export const CURRENT_SCHEMA_VERSION = 5;
 
 /** Discriminating literal at the top of every Tessera project file. */
 export const PROJECT_FORMAT = 'tessera-project';
@@ -65,11 +70,8 @@ export const SteelSchema = z.object({
 });
 
 // Section and Member are fully modeled in ./domain (build spec §4 / §4.1).
-// Load cases & ACI 318-19 load combinations are fleshed out in Phase 2, so they
-// remain lenient placeholders for now (keep an `id`, preserve other fields).
-const WithId = z.object({ id: z.string() }).passthrough();
-export const LoadCaseSchema = WithId;
-export const LoadComboSchema = WithId;
+// Load cases & combinations are real schemas as of v5 — see ./loads.
+export { LoadCaseSchema, LoadComboSchema } from './loads';
 
 /** One member in the project: a stable id + its flat design model. */
 export const MemberDesignEntrySchema = z.object({
@@ -163,8 +165,8 @@ export function createEmptyProject(appVersion: string, now: Date = new Date()): 
     materials: { concrete: [], steel: [] },
     sections: [],
     members: [],
-    loadCases: [],
-    loadCombos: [],
+    loadCases: defaultLoadCases(),
+    loadCombos: defaultLoadCombos(),
     memberDesigns: [member],
     activeMemberId: member.id,
     vierendeelPanels: [panel],

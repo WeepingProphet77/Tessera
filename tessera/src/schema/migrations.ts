@@ -8,7 +8,8 @@
  * loadable as the domain model grows.
  */
 import { CURRENT_SCHEMA_VERSION } from './project';
-import { defaultMemberDesign } from '../design/memberDesign';
+import { defaultLoadCases, defaultLoadCombos, SEED_CASE_IDS } from './loads';
+import { defaultMemberDesign, defaultSupports } from '../design/memberDesign';
 import { defaultVierendeelPanel } from '../design/vierendeelPanel';
 
 export type RawDoc = Record<string, unknown>;
@@ -66,6 +67,47 @@ export const migrations: Record<number, Migration> = {
     schemaVersion: 4,
     sectionLibrary: Array.isArray(data.sectionLibrary) ? data.sectionLibrary : [],
   }),
+  4: (data) => {
+    // v5 (spec §3.4): seed the real load-case & combination catalogs, and
+    // convert each member's scalar loads (superDead/live/wind/seismic, klf,
+    // full-span) into §3.2 uniform member loads on the matching seeded case.
+    // Seed the default two-support layout from the member's span. The legacy
+    // scalar fields are consumed (dropped) here.
+    const memberDesigns = Array.isArray(data.memberDesigns)
+      ? (data.memberDesigns as RawDoc[]).map((entry) => {
+          const design = asObject(entry.design);
+          const {
+            superDead,
+            live,
+            wind,
+            seismic,
+            ...rest
+          } = design as { superDead?: unknown; live?: unknown; wind?: unknown; seismic?: unknown };
+          const L = typeof design.L === 'number' && design.L > 0 ? design.L : 30;
+          const loads: RawDoc[] = Array.isArray(design.loads) ? (design.loads as RawDoc[]) : [];
+          const addUniform = (w: unknown, caseId: string, id: string) => {
+            if (typeof w === 'number' && w !== 0) {
+              loads.push({ id, caseId, kind: 'uniform', w, xStart: 0, xEnd: L });
+            }
+          };
+          addUniform(superDead, SEED_CASE_IDS.superDead, 'ld-sdl');
+          addUniform(live, SEED_CASE_IDS.live, 'ld-live');
+          addUniform(wind, SEED_CASE_IDS.wind, 'ld-wind');
+          addUniform(seismic, SEED_CASE_IDS.seismic, 'ld-seismic');
+          const supports = Array.isArray(design.supports) && (design.supports as unknown[]).length > 0
+            ? design.supports
+            : defaultSupports(L);
+          return { ...entry, design: { ...rest, loads, supports } };
+        })
+      : data.memberDesigns;
+    return {
+      ...data,
+      schemaVersion: 5,
+      loadCases: defaultLoadCases(),
+      loadCombos: defaultLoadCombos(),
+      memberDesigns,
+    };
+  },
 };
 
 /**

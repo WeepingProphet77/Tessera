@@ -15,9 +15,11 @@
 import { z } from 'zod';
 import steelPresets from '../engine/steelPresets';
 import { sizeLabel } from './reinfSizes';
+import { beamStabilityError } from '../engine/beamModel';
 import type { PowerFormulaSteel, Section, SteelLayer } from '../engine/types';
-import type { AnalyzeMemberInput } from '../engine/analyzeMember';
+import type { AnalyzeMemberInput, EngineMemberLoad } from '../engine/analyzeMember';
 import type { StrandType } from '../engine/designChecks/prestressLosses';
+import type { LoadCase, LoadCombo } from '../schema/loads';
 
 export const ReinfRowSchema = z.object({
   id: z.string(),
@@ -53,6 +55,126 @@ export function reinfRowArea(r: Pick<ReinfRow, 'area' | 'qty' | 'unitArea'>): nu
 }
 
 const PointSchema = z.object({ x: z.number(), y: z.number() });
+
+/**
+ * One member load (spec §3.2), discriminated on `kind`. UI/schema units:
+ * `w` in klf, `P` in kip, `M` in kip-ft, positions in ft from end I.
+ * Signs: gravity-positive for w/P (downward); CCW-positive for M. Magnitudes
+ * may be negative (uplift). `caseId` is required and references a project
+ * load case (§3.1). A full-span uniform is xStart = 0, xEnd = L.
+ */
+export const MemberLoadSchema = z.discriminatedUnion('kind', [
+  z.object({
+    id: z.string(),
+    caseId: z.string(),
+    kind: z.literal('uniform'),
+    w: z.number(),
+    xStart: z.number().nonnegative(),
+    xEnd: z.number().nonnegative(),
+  }),
+  z.object({
+    id: z.string(),
+    caseId: z.string(),
+    kind: z.literal('tapered'),
+    wStart: z.number(),
+    wEnd: z.number(),
+    xStart: z.number().nonnegative(),
+    xEnd: z.number().nonnegative(),
+  }),
+  z.object({
+    id: z.string(),
+    caseId: z.string(),
+    kind: z.literal('point'),
+    P: z.number(),
+    x: z.number().nonnegative(),
+  }),
+  z.object({
+    id: z.string(),
+    caseId: z.string(),
+    kind: z.literal('moment'),
+    M: z.number(),
+    x: z.number().nonnegative(),
+  }),
+]);
+export type MemberLoad = z.infer<typeof MemberLoadSchema>;
+
+/**
+ * One support (spec §3.3): position in ft from end I; per-DOF fixity
+ * (true = restrained). Field names align with schema/domain.ts for the future
+ * reconciliation. Pin = dx+dy, roller = dy, fixed = dx+dy+rz.
+ */
+export const SupportSchema = z.object({
+  id: z.string(),
+  position: z.number().nonnegative(),
+  dx: z.boolean().default(false),
+  dy: z.boolean().default(true),
+  rz: z.boolean().default(false),
+});
+export type Support = z.infer<typeof SupportSchema>;
+
+/** Default simple-span support layout: pin at 0, roller at L (ft). */
+export function defaultSupports(L: number): Support[] {
+  return [
+    { id: 'sup-a', position: 0, dx: true, dy: true, rz: false },
+    { id: 'sup-b', position: L, dx: false, dy: true, rz: false },
+  ];
+}
+
+/**
+ * Adjust loads & supports when the member length changes: anything anchored at
+ * the old end L follows the new end (full-span loads stay full-span, the end
+ * support stays at the end); everything else is clamped into the new span.
+ */
+export function remapDesignSpan(
+  d: Pick<MemberDesignInput, 'L' | 'loads' | 'supports'>,
+  newL: number,
+): Pick<MemberDesignInput, 'loads' | 'supports'> {
+  const oldL = d.L;
+  const atEnd = (p: number) => Math.abs(p - oldL) < 1e-9;
+  const clamp = (p: number) => Math.min(newL, Math.max(0, p));
+  return {
+    loads: d.loads.map((ld) => {
+      if (ld.kind === 'uniform' || ld.kind === 'tapered') {
+        const xEnd = atEnd(ld.xEnd) ? newL : clamp(ld.xEnd);
+        return { ...ld, xStart: Math.min(clamp(ld.xStart), xEnd), xEnd };
+      }
+      return { ...ld, x: atEnd(ld.x) ? newL : clamp(ld.x) };
+    }),
+    supports: d.supports.map((s) => ({ ...s, position: atEnd(s.position) ? newL : clamp(s.position) })),
+  };
+}
+
+/**
+ * Validate a member's loads & supports against its span (spec §3.2/§3.3).
+ * Returns human-readable messages keyed for inline display; empty = valid.
+ */
+export function memberModelErrors(d: Pick<MemberDesignInput, 'L' | 'loads' | 'supports'>): {
+  loads: Map<string, string>;
+  supports: Map<string, string>;
+  stability: string | null;
+} {
+  const loads = new Map<string, string>();
+  const supports = new Map<string, string>();
+  for (const ld of d.loads) {
+    if (ld.kind === 'uniform' || ld.kind === 'tapered') {
+      if (!(ld.xStart >= 0) || !(ld.xEnd <= d.L) || !(ld.xStart < ld.xEnd)) {
+        loads.set(ld.id, `Needs 0 ≤ start < end ≤ ${d.L} ft.`);
+      }
+    } else if (!(ld.x >= 0) || !(ld.x <= d.L)) {
+      loads.set(ld.id, `Position must be within 0 to ${d.L} ft.`);
+    }
+  }
+  for (const s of d.supports) {
+    if (!(s.position >= 0) || !(s.position <= d.L)) {
+      supports.set(s.id, `Position must be within 0 to ${d.L} ft.`);
+    }
+  }
+  const stability = beamStabilityError(
+    d.supports.map((s) => ({ position: s.position * 12, dx: s.dx, dy: s.dy, rz: s.rz })),
+    d.L * 12,
+  );
+  return { loads, supports, stability };
+}
 
 export const MemberDesignSchema = z.object({
   name: z.string().default('Beam 1'),
@@ -97,13 +219,20 @@ export const MemberDesignSchema = z.object({
   fci: z.number().positive().default(4.2),
   wc: z.number().positive().default(150),
   lambda: z.number().positive().default(1),
-  // Span (ft) & uniform loads (kip/ft)
+  // Span (ft)
   L: z.number().positive().default(30),
-  superDead: z.number().nonnegative().default(0.3),
-  live: z.number().nonnegative().default(0.5),
-  // Lateral load categories (klf) feeding the ACI §5.3 combinations (U3–U7); may be ±.
-  wind: z.number().default(0),
-  seismic: z.number().default(0),
+  // Member loads (§3.2) — self-weight is computed and NOT stored here. The
+  // defaults mirror the pre-v5 seed (0.3 klf superimposed dead + 0.5 klf live,
+  // full span) so the default member's demands are unchanged.
+  loads: z.array(MemberLoadSchema).default([
+    { id: 'ld-sdl', caseId: 'lc-sdl', kind: 'uniform', w: 0.3, xStart: 0, xEnd: 30 },
+    { id: 'ld-live', caseId: 'lc-live', kind: 'uniform', w: 0.5, xStart: 0, xEnd: 30 },
+  ]),
+  // Supports (§3.3) — default simple span: pin at 0, roller at L.
+  supports: z.array(SupportSchema).default([
+    { id: 'sup-a', position: 0, dx: true, dy: true, rz: false },
+    { id: 'sup-b', position: 30, dx: false, dy: true, rz: false },
+  ]),
   // Reinforcement
   // Default: an explicitly labeled strand group — 10 × 1/2″ (0.153 in² each),
   // numerically identical to the legacy lumped 1.53 in² (spec §2.3 / §10-D5).
@@ -311,8 +440,36 @@ export function sectionCenterX(d: MemberDesignInput): number {
   return sectionCenterXOf(memberSectionOf(d));
 }
 
-/** Map the flat design model into the engine's member-analysis input. */
-export function designToInput(d: MemberDesignInput): AnalyzeMemberInput {
+/** UI/schema units (klf, kip, kip-ft, ft) → engine units (kip/in, kip, kip-in, in). */
+export function loadToEngine(ld: MemberLoad): EngineMemberLoad {
+  switch (ld.kind) {
+    case 'uniform':
+      return { caseId: ld.caseId, kind: 'uniform', w: ld.w / 12, xStart: ld.xStart * 12, xEnd: ld.xEnd * 12 };
+    case 'tapered':
+      return {
+        caseId: ld.caseId,
+        kind: 'tapered',
+        wStart: ld.wStart / 12,
+        wEnd: ld.wEnd / 12,
+        xStart: ld.xStart * 12,
+        xEnd: ld.xEnd * 12,
+      };
+    case 'point':
+      return { caseId: ld.caseId, kind: 'point', P: ld.P, x: ld.x * 12 };
+    case 'moment':
+      return { caseId: ld.caseId, kind: 'moment', M: ld.M * 12, x: ld.x * 12 };
+  }
+}
+
+/**
+ * Map the flat design model into the engine's member-analysis input.
+ * `ctx` supplies the project-level load cases & combinations; when omitted the
+ * engine falls back to the seeded defaults (§3.1/§4.2).
+ */
+export function designToInput(
+  d: MemberDesignInput,
+  ctx?: { cases?: LoadCase[]; combos?: LoadCombo[] },
+): AnalyzeMemberInput {
   const section = buildEngineSection(d);
   const centerX = sectionCenterX(d);
   const layers: SteelLayer[] = d.layers.map((r) => ({
@@ -329,12 +486,10 @@ export function designToInput(d: MemberDesignInput): AnalyzeMemberInput {
     lambda: d.lambda,
     layers,
     L: d.L * 12, // ft → in
-    loads: {
-      superDead: d.superDead / 12,
-      live: d.live / 12,
-      wind: d.wind / 12,
-      seismic: d.seismic / 12,
-    }, // kip/ft → kip/in
+    memberLoads: d.loads.map(loadToEngine),
+    supports: d.supports.map((s) => ({ position: s.position * 12, dx: s.dx, dy: s.dy, rz: s.rz })),
+    loadCases: ctx?.cases?.length ? ctx.cases : undefined,
+    loadCombos: ctx?.combos?.length ? ctx.combos : undefined,
     topping: toppingOf(d) ?? undefined,
     design: {
       serviceClass: d.serviceClass,

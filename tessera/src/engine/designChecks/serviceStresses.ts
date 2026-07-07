@@ -113,30 +113,136 @@ export interface StressStation {
 
 /**
  * Top & bottom fiber stresses along the span for two §24.5 stages — transfer
- * (Pi, self-weight moment) and full service (Pe, total moment) — from a solved
- * total-service moment distribution. The tendon is straight (e constant), so the
- * prestress term P/A ± P·e·y/Ig is constant and each curve mirrors the moment
- * parabola. `transferRatio` = Mg/Mtotal scales the total moment down to the
- * self-weight-only level acting at transfer.
+ * (Pi under the self-weight moment field) and full service (Pe under the total
+ * service moment field) — from the per-case solved moment distributions. The
+ * tendon is straight (e constant), so the prestress term P/A ± P·e·y/Ig is
+ * constant and each curve mirrors its moment field.
  */
-export function memberStressDistribution(args: {
+export function memberStressStations(args: {
   props: StressSectionProps;
   Pi: number;
   Pe: number;
   e: number;
-  moment: readonly { x: number; value: number }[];
-  transferRatio: number;
+  /** Station positions (in). */
+  x: readonly number[];
+  /** Self-weight (transfer-stage) moment per station (kip-in). */
+  Mg: readonly number[];
+  /** Total service moment per station (kip-in). */
+  Mtotal: readonly number[];
 }): { transfer: StressStation[]; service: StressStation[] } {
-  const { props, Pi, Pe, e, moment, transferRatio } = args;
-  const transfer = moment.map(({ x, value }) => {
-    const f = fiberStress(props, Pi, e, value * transferRatio);
-    return { x, top: f.top, bottom: f.bottom };
+  const { props, Pi, Pe, e, x, Mg, Mtotal } = args;
+  const transfer = x.map((xi, i) => {
+    const f = fiberStress(props, Pi, e, Mg[i]);
+    return { x: xi, top: f.top, bottom: f.bottom };
   });
-  const service = moment.map(({ x, value }) => {
-    const f = fiberStress(props, Pe, e, value);
-    return { x, top: f.top, bottom: f.bottom };
+  const service = x.map((xi, i) => {
+    const f = fiberStress(props, Pe, e, Mtotal[i]);
+    return { x: xi, top: f.top, bottom: f.bottom };
   });
   return { transfer, service };
+}
+
+export interface ServiceStressSpanInput
+  extends Omit<ServiceStressInput, 'Msustained' | 'Mtotal'> {
+  /** Station positions (in). */
+  x: readonly number[];
+  /** Sustained service moment per station (kip-in). */
+  MsustainedStations: readonly number[];
+  /** Total service moment per station (kip-in). */
+  MtotalStations: readonly number[];
+}
+
+/**
+ * §24.5 service-stress checks evaluated at EVERY station (spec §5.3); the
+ * transfer stage stays a single-point check at the governing self-weight
+ * moment `Mg` (spec: "transfer stage unchanged"). The governing station is
+ * reported in each service check's note. When the total service moment goes
+ * negative anywhere (interior supports / overhangs), two additional checks
+ * cover the reversed fibers (top tension, bottom compression).
+ */
+export function serviceStressSpanChecks(input: ServiceStressSpanInput): ServiceStressResult & {
+  governing: { sustainedX: number; totalX: number; tensionX: number };
+} {
+  const { x, MsustainedStations, MtotalStations, ...point } = input;
+  const argmax = (vals: number[]): number => {
+    let best = 0;
+    for (let i = 1; i < vals.length; i++) if (vals[i] > vals[best]) best = i;
+    return best;
+  };
+  const { props, Pe, e, fc, lambda = 1, serviceClass = 'U' } = input;
+
+  // Per-station service fiber stresses (constant prestress term, linear in M).
+  const topAt = (M: number) => fiberStress(props, Pe, e, M).top;
+  const bottomAt = (M: number) => fiberStress(props, Pe, e, M).bottom;
+
+  // Governing stations: top compression grows with +M; bottom tension grows
+  // with +M; the reversed fibers govern at the most-negative M.
+  const iSus = argmax(MsustainedStations.map((M) => topAt(M)));
+  const iTot = argmax(MtotalStations.map((M) => topAt(M)));
+  const iTen = argmax(MtotalStations.map((M) => -bottomAt(M)));
+
+  const result = serviceStressChecks({
+    ...point,
+    Msustained: MsustainedStations[iSus],
+    Mtotal: MtotalStations[iTot],
+  }) as ServiceStressResult & { governing: { sustainedX: number; totalX: number; tensionX: number } };
+
+  // The single-point run above uses iTot for BOTH the total-compression and
+  // bottom-tension checks; recompute the tension check at its own station.
+  const idxTen = result.checks.findIndex((c) => c.id === 'service-bottom-tension');
+  if (idxTen >= 0 && iTen !== iTot) {
+    const prev = result.checks[idxTen];
+    result.checks[idxTen] = check({
+      id: prev.id,
+      label: prev.label,
+      clause: prev.clause,
+      formula: prev.formula,
+      demand: Math.max(0, -bottomAt(MtotalStations[iTen])),
+      capacity: prev.capacity,
+      unit: prev.unit,
+      note: prev.note,
+    });
+  }
+  const stationNote = (i: number) => ` Governs at x = ${(x[i] / 12).toFixed(2)} ft.`;
+  for (const c of result.checks) {
+    if (c.id === 'service-top-compression-sustained') c.note = (c.note ?? '') + stationNote(iSus);
+    if (c.id === 'service-top-compression-total') c.note = (c.note ?? '') + stationNote(iTot);
+    if (c.id === 'service-bottom-tension') c.note = (c.note ?? '') + stationNote(iTen);
+  }
+
+  // Reversed-fiber checks for negative service moment (interior supports /
+  // overhangs). Skipped for positive-moment members, so their numbers stay put.
+  const minM = Math.min(...MtotalStations);
+  if (minM < -1e-6) {
+    const iNeg = argmax(MtotalStations.map((M) => -M));
+    const st = fiberStress(props, Pe, e, MtotalStations[iNeg]);
+    const serviceTension = (serviceClass === 'T' ? 12 : 7.5) * lambda * (Math.sqrt(fc * 1000) / 1000);
+    result.checks.push(
+      check({
+        id: 'service-top-tension',
+        label: 'Service — top fiber tension (negative moment)',
+        clause: 'ACI 318-19 §24.5.2.1 (Table 24.5.2.1)',
+        formula: `f_t ≥ −${serviceClass === 'T' ? '12' : '7.5'}·λ·√f'c at min M`,
+        demand: Math.max(0, -st.top),
+        capacity: serviceTension,
+        unit: 'ksi',
+        note: stationNote(iNeg).trim(),
+      }),
+      check({
+        id: 'service-bottom-compression',
+        label: 'Service — bottom fiber compression (negative moment)',
+        clause: 'ACI 318-19 §24.5.2.1',
+        formula: "f_b (prestress + total load) ≤ 0.60·f'c at min M",
+        demand: Math.max(0, st.bottom),
+        capacity: 0.6 * fc,
+        unit: 'ksi',
+        note: stationNote(iNeg).trim(),
+      }),
+    );
+  }
+
+  result.governing = { sustainedX: x[iSus], totalX: x[iTot], tensionX: x[iTen] };
+  return result;
 }
 
 export function serviceStressChecks(input: ServiceStressInput): ServiceStressResult {
