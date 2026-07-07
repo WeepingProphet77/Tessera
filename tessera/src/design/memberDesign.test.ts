@@ -92,3 +92,43 @@ describe('member section extraction seam', () => {
     expect(buildEngineSection({ ...base, sectionType: 'custom', points: poly })).toMatchObject({ sectionType: 'custom', h: 24, points: poly, holes: [] });
   });
 });
+
+// Spec §2 — strand/bar counts: effective layer area = qty × unitArea, with the
+// legacy lumped `area` still honored, and the default seed relabeled 10 × 1/2″
+// without drifting any numbers.
+describe('reinforcement qty × unitArea (spec §2)', () => {
+  it('reinfRowArea resolves qty × unitArea, falling back to lumped area', async () => {
+    const { reinfRowArea } = await import('./memberDesign');
+    expect(reinfRowArea({ area: 0, qty: 10, unitArea: 0.153 })).toBeCloseTo(1.53, 9);
+    expect(reinfRowArea({ area: 1.53, qty: 1, unitArea: undefined })).toBe(1.53);
+  });
+
+  it('default seed is 10 × 1/2″ strands, numerically identical to the legacy 1.53 in²', () => {
+    const d = defaultMemberDesign();
+    const strand = d.layers[0];
+    expect(strand.qty).toBe(10);
+    expect(strand.unitArea).toBe(0.153);
+    expect(strand.sizeId).toBe('strand-1/2');
+    const input = designToInput(d);
+    expect(input.layers[0].area).toBeCloseTo(1.53, 9);
+    // Pe display: 10 × 0.153 × 175 = 267.75 → "267.8 kip" total, ~26.8 kip/strand.
+    const res = analyzeMember(input);
+    expect(res.prestress.Pe).toBeCloseTo(267.75, 6);
+  });
+
+  it('strandGroupSummary describes the group and total Aps', async () => {
+    const { strandGroupSummary } = await import('./memberDesign');
+    const s = strandGroupSummary(defaultMemberDesign().layers);
+    expect(s).not.toBeNull();
+    expect(s!.qty).toBe(10);
+    expect(s!.aps).toBeCloseTo(1.53, 9);
+    expect(s!.desc).toContain('10 × 1/2″');
+    expect(s!.desc).toContain('fse 175');
+    // Legacy lumped row → no qty, Aps-based description.
+    const legacy = strandGroupSummary([
+      { id: 'r1', gradeId: 'grade270', area: 1.53, qty: 1, depth: 25, fse: 175, kind: 'strand' },
+    ]);
+    expect(legacy!.qty).toBeNull();
+    expect(legacy!.desc).toContain('Aps 1.53 in²');
+  });
+});

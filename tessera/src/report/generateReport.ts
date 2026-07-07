@@ -8,7 +8,7 @@
  */
 import { jsPDF } from 'jspdf';
 import type { MemberDesignInput } from '@/design/memberDesign';
-import { buildEngineSection, designToInput } from '@/design/memberDesign';
+import { buildEngineSection, designToInput, reinfRowArea, reinfRowMakeup } from '@/design/memberDesign';
 import type { MemberAnalysis } from '@/engine/analyzeMember';
 import { sectionToPolygon } from '@/engine/beamCalculations';
 import { formatQuantity } from '@/units/units';
@@ -95,8 +95,14 @@ export function generateMemberReport(opts: {
   text('Reinforcement', M, { bold: true });
   y += 13;
   for (const r of design.layers) {
+    const makeup = reinfRowMakeup(r);
     text(`• ${r.kind === 'strand' ? 'Strand' : 'Bar'} ${r.gradeId}`, M, { color: 110 });
-    text(`A=${r.area} in², d=${r.depth}"${r.kind === 'strand' ? `, fse=${r.fse} ksi` : ''}`, M + 95, { bold: true });
+    text(
+      `${makeup ? `${makeup}, ` : ''}A=${+reinfRowArea(r).toFixed(3)} in², d=${r.depth}"` +
+        (r.kind === 'strand' ? `, fse=${r.fse} ksi` : ''),
+      M + 95,
+      { bold: true },
+    );
     y += 13;
   }
 

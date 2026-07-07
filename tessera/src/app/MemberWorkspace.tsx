@@ -5,10 +5,13 @@ import {
   defaultMemberDesign,
   designToInput,
   gradeOptions,
+  reinfRowArea,
   sectionCenterX,
+  strandGroupSummary,
   type MemberDesignInput,
   type ReinfRow,
 } from '@/design/memberDesign';
+import { sizesForKind, sizeById } from '@/design/reinfSizes';
 import { parseDxf, UNIT_SCALE_TO_INCHES } from '@/dxf/dxfParser';
 import { dxfRingsToSection } from '@/dxf/dxfGeometry';
 import { analyzeMember, type MemberAnalysis } from '@/engine/analyzeMember';
@@ -110,9 +113,11 @@ export function MemberWorkspace() {
   // Fiber moment–curvature of the actual section (flexural members only). FEA is
   // additive — a null spec or an unavailable engine just hides the chart.
   const mcSpec = useMemo(() => {
-    if (isPM || !design.layers.some((r) => r.area > 0)) return null;
+    if (isPM || !design.layers.some((r) => reinfRowArea(r) > 0)) return null;
     try {
-      return buildMomentCurvatureSpec(input.section, design.layers, design.fc);
+      // Resolve qty × unitArea into the effective per-layer area for the fiber model.
+      const layers = design.layers.map((r) => ({ ...r, area: reinfRowArea(r) }));
+      return buildMomentCurvatureSpec(input.section, layers, design.fc);
     } catch {
       return null;
     }
@@ -157,7 +162,17 @@ export function MemberWorkspace() {
   const addLayer = () =>
     set('layers', [
       ...design.layers,
-      { id: crypto.randomUUID(), gradeId: 'grade60', area: 0.31, depth: design.h - 2.5, fse: 0, kind: 'mild' },
+      {
+        id: crypto.randomUUID(),
+        gradeId: 'grade60',
+        area: 0.31,
+        qty: 1,
+        unitArea: 0.31,
+        sizeId: 'bar-5',
+        depth: design.h - 2.5,
+        fse: 0,
+        kind: 'mild',
+      },
     ]);
   const removeLayer = (i: number) => set('layers', design.layers.filter((_, idx) => idx !== i));
 
@@ -180,6 +195,7 @@ export function MemberWorkspace() {
         id: crypto.randomUUID(),
         gradeId: 'grade60',
         area: 0,
+        qty: 1,
         depth: n.depth,
         x: n.x,
         fse: 0,
@@ -376,7 +392,12 @@ export function MemberWorkspace() {
                     className="max-w-[60%]"
                     aria-label={`Layer ${i + 1} reinforcement type`}
                     value={r.kind}
-                    onChange={(e) => updateLayer(i, { kind: e.target.value as ReinfRow['kind'] })}
+                    onChange={(e) => {
+                      const kind = e.target.value as ReinfRow['kind'];
+                      // A size id from the other catalog no longer applies — fall back to custom.
+                      const keepSize = r.sizeId != null && sizesForKind(kind).some((s) => s.id === r.sizeId);
+                      updateLayer(i, { kind, sizeId: keepSize ? r.sizeId : undefined });
+                    }}
                   >
                     <option value="mild">Mild bar</option>
                     <option value="strand">Strand</option>
@@ -393,11 +414,56 @@ export function MemberWorkspace() {
                       </option>
                     ))}
                   </SelectField>
-                  <NumberField label="Area" value={r.area} onChange={(v) => updateLayer(i, { area: v })} suffix="in²" positive />
+                  <SelectField
+                    label={r.kind === 'strand' ? 'Strand size' : 'Bar size'}
+                    value={r.sizeId ?? (r.unitArea != null ? 'custom' : 'legacy')}
+                    onChange={(v) => {
+                      const cat = sizeById(v);
+                      if (cat) updateLayer(i, { sizeId: cat.id, unitArea: cat.unitArea });
+                      else if (v === 'custom')
+                        updateLayer(i, {
+                          sizeId: undefined,
+                          unitArea: r.unitArea ?? (r.qty > 0 && r.area > 0 ? r.area / r.qty : 0.153),
+                        });
+                      else updateLayer(i, { sizeId: undefined, unitArea: undefined }); // legacy lumped
+                    }}
+                  >
+                    {sizesForKind(r.kind).map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.label} ({s.unitArea} in²)
+                      </option>
+                    ))}
+                    <option value="custom">Custom unit area…</option>
+                    <option value="legacy">Lumped area (legacy)</option>
+                  </SelectField>
+                  {r.unitArea != null ? (
+                    <>
+                      <NumberField
+                        label="Qty"
+                        value={r.qty}
+                        onChange={(v) => updateLayer(i, { qty: Math.max(1, Math.round(v)) })}
+                        min={1}
+                      />
+                      <NumberField
+                        label="Unit area"
+                        value={r.unitArea}
+                        onChange={(v) => updateLayer(i, { unitArea: v > 0 ? v : r.unitArea, sizeId: undefined })}
+                        suffix="in²"
+                        positive
+                      />
+                    </>
+                  ) : (
+                    <NumberField label="Area (lumped)" value={r.area} onChange={(v) => updateLayer(i, { area: v })} suffix="in²" positive />
+                  )}
                   <NumberField label="Depth d" value={r.depth} onChange={(v) => updateLayer(i, { depth: v })} suffix="in" positive />
                   {r.kind === 'strand' && <NumberField label="fse" value={r.fse} onChange={(v) => updateLayer(i, { fse: v })} suffix="ksi" />}
                   {design.biaxial && <NumberField label="x position" value={r.x ?? centerX} onChange={(v) => updateLayer(i, { x: v })} suffix="in" />}
                 </div>
+                <p className="mt-2 font-mono text-[11px] tabular-nums text-muted-foreground">
+                  {r.unitArea != null
+                    ? `Total A = ${r.qty} × ${r.unitArea} in² = ${reinfRowArea(r).toFixed(3)} in²`
+                    : `Total A = ${reinfRowArea(r).toFixed(3)} in² (lumped — set a size & qty to itemize)`}
+                </p>
               </div>
             ))}
             {design.layers.length === 0 && <p className="text-sm text-muted-foreground">Add at least one reinforcement layer.</p>}
@@ -471,7 +537,7 @@ export function MemberWorkspace() {
 
         {analysis.ok ? (
           <>
-            <ResultsPanel analysis={analysis.value} />
+            <ResultsPanel analysis={analysis.value} strandMakeup={strandGroupSummary(design.layers)} />
 
             <Card>
               <CardHeader>

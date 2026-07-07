@@ -14,6 +14,7 @@
  */
 import { z } from 'zod';
 import steelPresets from '../engine/steelPresets';
+import { sizeLabel } from './reinfSizes';
 import type { PowerFormulaSteel, Section, SteelLayer } from '../engine/types';
 import type { AnalyzeMemberInput } from '../engine/analyzeMember';
 import type { StrandType } from '../engine/designChecks/prestressLosses';
@@ -21,8 +22,17 @@ import type { StrandType } from '../engine/designChecks/prestressLosses';
 export const ReinfRowSchema = z.object({
   id: z.string(),
   gradeId: z.string().default('grade270'),
-  /** Steel area (in²). */
+  /**
+   * Legacy lumped steel area (in²). Still authoritative when `unitArea` is
+   * absent (pre-qty rows); superseded by `qty × unitArea` when present.
+   */
   area: z.number().nonnegative().default(0),
+  /** Number of strands/bars in the layer. */
+  qty: z.number().int().min(1).default(1),
+  /** Area of ONE strand/bar (in²); absent on legacy lumped rows. */
+  unitArea: z.number().positive().optional(),
+  /** Catalog size id (see design/reinfSizes); absent for custom/legacy rows. */
+  sizeId: z.string().optional(),
   /** Depth from the top (compression) fiber (in). */
   depth: z.number().nonnegative().default(0),
   /** Horizontal position (in) — used for biaxial analysis. */
@@ -33,6 +43,14 @@ export const ReinfRowSchema = z.object({
 });
 
 export type ReinfRow = z.infer<typeof ReinfRowSchema>;
+
+/**
+ * Effective steel area of a reinforcement row (in²): `qty × unitArea` when the
+ * row carries per-unit data, otherwise the legacy lumped `area` (spec §2.1).
+ */
+export function reinfRowArea(r: Pick<ReinfRow, 'area' | 'qty' | 'unitArea'>): number {
+  return r.unitArea != null ? (r.qty ?? 1) * r.unitArea : r.area;
+}
 
 const PointSchema = z.object({ x: z.number(), y: z.number() });
 
@@ -87,9 +105,23 @@ export const MemberDesignSchema = z.object({
   wind: z.number().default(0),
   seismic: z.number().default(0),
   // Reinforcement
+  // Default: an explicitly labeled strand group — 10 × 1/2″ (0.153 in² each),
+  // numerically identical to the legacy lumped 1.53 in² (spec §2.3 / §10-D5).
   layers: z
     .array(ReinfRowSchema)
-    .default([{ id: 'r1', gradeId: 'grade270', area: 1.53, depth: 25, fse: 175, kind: 'strand' }]),
+    .default([
+      {
+        id: 'r1',
+        gradeId: 'grade270',
+        area: 1.53,
+        qty: 10,
+        unitArea: 0.153,
+        sizeId: 'strand-1/2',
+        depth: 25,
+        fse: 175,
+        kind: 'strand',
+      },
+    ]),
   // Design parameters
   serviceClass: z.enum(['U', 'T']).default('U'),
   Av: z.number().nonnegative().default(0.22),
@@ -112,6 +144,42 @@ export type MemberDesignInput = z.infer<typeof MemberDesignSchema>;
 /** A fully-populated default design (a prestressed beam that exercises all checks). */
 export function defaultMemberDesign(): MemberDesignInput {
   return MemberDesignSchema.parse({});
+}
+
+/**
+ * Human-readable makeup of a reinforcement row, e.g. '10 × 1/2″' or
+ * '10 × 0.153 in²'; null for a legacy lumped row with no per-unit data
+ * (callers fall back to showing the area, spec §2.2).
+ */
+export function reinfRowMakeup(r: ReinfRow): string | null {
+  const label = sizeLabel(r);
+  return label ? `${r.qty} × ${label}` : null;
+}
+
+/**
+ * Summary of the effective-prestress makeup across all strand rows, for the
+ * Flexure card and report (spec §2.2). Returns null when there are no strands.
+ */
+export function strandGroupSummary(layers: ReinfRow[]): {
+  /** e.g. '10 × 1/2″ @ fse 175 ksi' or 'Aps 1.53 in² @ fse 175 ksi' (legacy). */
+  desc: string;
+  /** Total strand count, when every strand row carries per-unit data. */
+  qty: number | null;
+  /** Total strand area Aps (in²). */
+  aps: number;
+} | null {
+  const strands = layers.filter((r) => r.kind === 'strand' && reinfRowArea(r) > 0);
+  if (strands.length === 0) return null;
+  const aps = strands.reduce((s, r) => s + reinfRowArea(r), 0);
+  const allCounted = strands.every((r) => r.unitArea != null);
+  const qty = allCounted ? strands.reduce((s, r) => s + r.qty, 0) : null;
+  const desc = strands
+    .map((r) => {
+      const makeup = reinfRowMakeup(r) ?? `Aps ${reinfRowArea(r).toFixed(2)} in²`;
+      return `${makeup} @ fse ${r.fse} ksi`;
+    })
+    .join(' + ');
+  return { desc, qty, aps };
 }
 
 /** Resolve a steel grade id to its power-formula parameters (falls back to Gr 60). */
@@ -248,7 +316,7 @@ export function designToInput(d: MemberDesignInput): AnalyzeMemberInput {
   const section = buildEngineSection(d);
   const centerX = sectionCenterX(d);
   const layers: SteelLayer[] = d.layers.map((r) => ({
-    area: r.area,
+    area: reinfRowArea(r),
     depth: r.depth,
     x: r.x ?? centerX,
     fse: r.kind === 'strand' ? r.fse : 0,
