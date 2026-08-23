@@ -4,79 +4,105 @@
 
 /*
  * Tessera design tokens (shadcn/ui-compatible, Tailwind v4).
- * A calm slate canvas with a single confident structural-blue accent —
- * the deliberate, precise feel suited to engineering software.
+ *
+ * "Holo" theme — a holographic engineering console inspired by modern
+ * Star Trek (Discovery / Picard) display technology: a deep-space canvas,
+ * luminous light, translucent glass panels edged in glow, and a faint
+ * perspective grid with drifting scanlines behind the content.
+ *
+ * Three runtime knobs (set live by the header ThemeControls, persisted to
+ * localStorage) drive the whole look:
+ *   --holo-hue   accent hue in oklch degrees (cyan 205 / amber 75 / green 155)
+ *   --holo-glow  glow-intensity multiplier (0 = flat, ~1.5 = intense)
+ *   --holo-grid  ambient multiplier for the grid + scanlines + light-pools
+ * A `.holo-no-motion` class on <html> freezes the ambient animations.
  */
 :root {
-  --background: oklch(0.99 0.002 247);
-  --foreground: oklch(0.21 0.04 265);
+  /* ── Runtime holographic knobs (defaults) ───────────────────────────── */
+  --holo-hue: 205;
+  --holo-glow: 1;
+  --holo-grid: 1;
 
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.21 0.04 265);
+  --background: oklch(0.15 0.03 245);
+  --foreground: oklch(0.94 0.02 210);
 
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.21 0.04 265);
+  /* Translucent panel — glass over the deep-space backdrop. */
+  --card: oklch(0.21 0.035 242 / 0.72);
+  --card-foreground: oklch(0.94 0.02 210);
 
-  --primary: oklch(0.49 0.13 256);
-  --primary-foreground: oklch(0.985 0.003 247);
+  --popover: oklch(0.17 0.035 244 / 0.97);
+  --popover-foreground: oklch(0.94 0.02 210);
 
-  --secondary: oklch(0.968 0.007 247);
-  --secondary-foreground: oklch(0.28 0.04 260);
+  /* Luminous accent — the signal color of the console. */
+  --primary: oklch(0.8 0.13 var(--holo-hue));
+  --primary-foreground: oklch(0.15 0.04 242);
 
-  --muted: oklch(0.968 0.007 247);
-  --muted-foreground: oklch(0.55 0.03 257);
+  --secondary: oklch(0.3 0.05 240 / 0.6);
+  --secondary-foreground: oklch(0.93 0.02 210);
 
-  --accent: oklch(0.95 0.02 247);
-  --accent-foreground: oklch(0.28 0.04 260);
+  --muted: oklch(0.28 0.04 242 / 0.5);
+  --muted-foreground: oklch(0.74 0.045 208);
 
-  --destructive: oklch(0.58 0.22 27);
-  --destructive-foreground: oklch(0.985 0.003 247);
+  --accent: oklch(0.42 0.09 var(--holo-hue) / 0.55);
+  --accent-foreground: oklch(0.96 0.02 205);
 
-  --success: oklch(0.62 0.15 150);
-  --success-foreground: oklch(0.985 0.003 247);
+  --destructive: oklch(0.65 0.2 20);
+  --destructive-foreground: oklch(0.98 0.01 210);
 
-  --warning: oklch(0.72 0.15 70);
-  --warning-foreground: oklch(0.27 0.04 70);
+  --success: oklch(0.79 0.15 165);
+  --success-foreground: oklch(0.15 0.04 242);
 
-  --border: oklch(0.922 0.012 256);
-  --input: oklch(0.922 0.012 256);
-  --ring: oklch(0.49 0.13 256);
+  --warning: oklch(0.83 0.14 85);
+  --warning-foreground: oklch(0.18 0.04 60);
+
+  /* Edges glow with the accent rather than sit as hard hairlines. */
+  --border: oklch(0.7 0.11 var(--holo-hue) / 0.28);
+  --input: oklch(0.6 0.09 var(--holo-hue) / 0.35);
+  --ring: oklch(0.8 0.13 var(--holo-hue));
+
+  /* Holographic accent used by the glow/grid utilities below. */
+  --holo: oklch(0.82 0.14 var(--holo-hue));
+  --holo-soft: oklch(0.7 0.12 var(--holo-hue) / calc(0.25 * var(--holo-grid)));
 }
 
+/* Toggling `.dark` keeps the same holographic console (no light mode). */
 .dark {
-  --background: oklch(0.18 0.02 264);
-  --foreground: oklch(0.97 0.003 247);
+  --background: oklch(0.15 0.03 245);
+  --foreground: oklch(0.94 0.02 210);
 
-  --card: oklch(0.22 0.025 264);
-  --card-foreground: oklch(0.97 0.003 247);
+  --card: oklch(0.21 0.035 242 / 0.72);
+  --card-foreground: oklch(0.94 0.02 210);
 
-  --popover: oklch(0.22 0.025 264);
-  --popover-foreground: oklch(0.97 0.003 247);
+  --popover: oklch(0.17 0.035 244 / 0.97);
+  --popover-foreground: oklch(0.94 0.02 210);
 
-  --primary: oklch(0.7 0.12 245);
-  --primary-foreground: oklch(0.18 0.02 264);
+  --primary: oklch(0.8 0.13 var(--holo-hue));
+  --primary-foreground: oklch(0.15 0.04 242);
 
-  --secondary: oklch(0.28 0.03 260);
-  --secondary-foreground: oklch(0.97 0.003 247);
+  --secondary: oklch(0.3 0.05 240 / 0.6);
+  --secondary-foreground: oklch(0.93 0.02 210);
 
-  --muted: oklch(0.28 0.03 260);
-  --muted-foreground: oklch(0.7 0.03 257);
+  --muted: oklch(0.28 0.04 242 / 0.5);
+  --muted-foreground: oklch(0.74 0.045 208);
 
-  --accent: oklch(0.32 0.04 260);
-  --accent-foreground: oklch(0.97 0.003 247);
+  --accent: oklch(0.42 0.09 var(--holo-hue) / 0.55);
+  --accent-foreground: oklch(0.96 0.02 205);
 
-  --destructive: oklch(0.62 0.22 25);
-  --destructive-foreground: oklch(0.97 0.003 247);
+  --destructive: oklch(0.65 0.2 20);
+  --destructive-foreground: oklch(0.98 0.01 210);
 
-  --success: oklch(0.68 0.15 150);
-  --success-foreground: oklch(0.18 0.02 264);
+  --success: oklch(0.79 0.15 165);
+  --success-foreground: oklch(0.15 0.04 242);
 
-  --warning: oklch(0.78 0.15 75);
-  --warning-foreground: oklch(0.18 0.02 60);
+  --warning: oklch(0.83 0.14 85);
+  --warning-foreground: oklch(0.18 0.04 60);
 
-  --border: oklch(0.32 0.03 260);
-  --input: oklch(0.32 0.03 260);
-  --ring: oklch(0.7 0.12 245);
+  --border: oklch(0.7 0.11 var(--holo-hue) / 0.28);
+  --input: oklch(0.6 0.09 var(--holo-hue) / 0.35);
+  --ring: oklch(0.8 0.13 var(--holo-hue));
+
+  --holo: oklch(0.82 0.14 var(--holo-hue));
+  --holo-soft: oklch(0.7 0.12 var(--holo-hue) / calc(0.25 * var(--holo-grid)));
 }
 
 @theme inline {
@@ -103,6 +129,7 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-holo: var(--holo);
 
   --font-sans:
     ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
@@ -121,10 +148,144 @@
   body {
     margin: 0;
     min-height: 100vh;
+    /* Deep-space canvas: two accent light-pools (ambient-scaled) over a
+       vertical gradient base. */
     background-color: var(--background);
+    background-image:
+      radial-gradient(
+        ellipse at 50% -10%,
+        oklch(0.3 0.07 var(--holo-hue) / calc(0.55 * var(--holo-grid))),
+        transparent 60%
+      ),
+      radial-gradient(
+        ellipse at 100% 105%,
+        oklch(0.24 0.08 285 / calc(0.4 * var(--holo-grid))),
+        transparent 55%
+      ),
+      linear-gradient(180deg, oklch(0.14 0.03 245), oklch(0.12 0.025 250));
+    background-attachment: fixed;
     color: var(--foreground);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* Keep app content painting above the ambient holographic overlays. */
+  #root {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Faint perspective grid drifting behind everything. */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: -50%;
+    z-index: 0;
+    pointer-events: none;
+    background-image:
+      linear-gradient(to right, var(--holo-soft) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--holo-soft) 1px, transparent 1px);
+    background-size: 44px 44px;
+    opacity: calc(0.1 * var(--holo-grid));
+    transform: perspective(600px) rotateX(60deg) translateY(0);
+    transform-origin: center top;
+    mask-image: radial-gradient(ellipse at 50% 0%, black, transparent 70%);
+    -webkit-mask-image: radial-gradient(ellipse at 50% 0%, black, transparent 70%);
+    animation: holo-grid-pan 12s linear infinite;
+  }
+
+  /* Horizontal scanlines with a slow vertical crawl. */
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background-image: repeating-linear-gradient(
+      to bottom,
+      oklch(0.9 0.08 var(--holo-hue) / 0.04) 0px,
+      oklch(0.9 0.08 var(--holo-hue) / 0.04) 1px,
+      transparent 1px,
+      transparent 4px
+    );
+    opacity: calc(0.5 * var(--holo-grid));
+    animation: holo-scan 8s linear infinite;
+  }
+}
+
+@keyframes holo-grid-pan {
+  from {
+    background-position: 0 0, 0 0;
+  }
+  to {
+    background-position: 0 44px, 0 44px;
+  }
+}
+
+@keyframes holo-scan {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 0 4px;
+  }
+}
+
+/*
+ * Holographic surface utilities — defined UNLAYERED so they reliably win over
+ * Tailwind utility classes (e.g. `shadow-sm`) on the same element. All glow
+ * strengths scale with --holo-glow so the intensity slider is global.
+ */
+.holo-panel {
+  position: relative;
+  backdrop-filter: blur(12px) saturate(1.15);
+  -webkit-backdrop-filter: blur(12px) saturate(1.15);
+  border: 1px solid var(--border);
+  box-shadow:
+    inset 0 1px 0 0 oklch(0.95 0.06 var(--holo-hue) / calc(0.08 * var(--holo-glow))),
+    0 10px 32px -14px oklch(0.05 0.02 240 / 0.85),
+    0 0 26px -8px oklch(0.72 0.14 var(--holo-hue) / calc(0.28 * var(--holo-glow)));
+}
+
+/* A thin luminous sheen along the top edge of a panel. */
+.holo-panel::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    oklch(0.9 0.1 var(--holo-hue) / calc(0.1 * var(--holo-glow))),
+    transparent 32%
+  );
+}
+
+/* Glowing accent text for titles / signal labels. */
+.holo-text {
+  color: var(--holo);
+  text-shadow:
+    0 0 6px oklch(0.82 0.14 var(--holo-hue) / calc(0.55 * var(--holo-glow))),
+    0 0 18px oklch(0.82 0.14 var(--holo-hue) / calc(0.3 * var(--holo-glow)));
+}
+
+/* Reusable soft accent glow (e.g. logo tiles, active chips). */
+.holo-glow {
+  box-shadow:
+    0 0 0 1px oklch(0.8 0.13 var(--holo-hue) / calc(0.4 * var(--holo-glow))),
+    0 0 18px -2px oklch(0.8 0.13 var(--holo-hue) / calc(0.55 * var(--holo-glow)));
+}
+
+/* Motion toggle: freeze ambient animations when requested (or by OS setting). */
+.holo-no-motion body::before,
+.holo-no-motion body::after {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body::before,
+  body::after {
+    animation: none;
   }
 }
