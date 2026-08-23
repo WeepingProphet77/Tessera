@@ -9,6 +9,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Tessera — internal precast/prestressed concrete design (ACI 318-19 / PCI 8th)." />
     <title>Tessera — Precast Concrete Design</title>
+    <!-- Apply saved holographic theme before first paint to avoid a flash. -->
+    <script>
+      (function () {
+        try {
+          var s = JSON.parse(localStorage.getItem('tessera-holo-theme') || '{}');
+          var hues = { cyan: 205, amber: 75, green: 155, red: 25 };
+          var r = document.documentElement;
+          if (s.accent && hues[s.accent] != null) r.style.setProperty('--holo-hue', hues[s.accent]);
+          if (typeof s.glow === 'number') r.style.setProperty('--holo-glow', s.glow);
+          if (typeof s.grid === 'number') r.style.setProperty('--holo-grid', s.grid);
+          if (s.motion === false) r.classList.add('holo-no-motion');
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

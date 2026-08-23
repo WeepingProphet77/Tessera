@@ -8,6 +8,7 @@ import { APP_NAME, APP_VERSION } from '@/appInfo';
 import { MemberWorkspace } from './MemberWorkspace';
 import { VierendeelWorkspace } from './VierendeelWorkspace';
 import { ProjectNavigator, type WorkspaceView } from './ProjectNavigator';
+import { ThemeControls } from './ThemeControls';
 
 /**
  * Tessera application shell: top bar with project name + .tsr controls, and the
@@ -62,11 +63,11 @@ function App() {
       <header className="sticky top-0 z-10 border-b bg-card/80 backdrop-blur">
         <div className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-3 px-6 py-3">
           <div className="flex items-center gap-2.5">
-            <div className="grid size-9 place-items-center rounded-lg bg-primary text-primary-foreground">
+            <div className="holo-glow grid size-9 place-items-center rounded-lg bg-primary text-primary-foreground">
               <Boxes className="size-5" />
             </div>
             <div>
-              <div className="text-lg font-semibold leading-none tracking-tight">{APP_NAME}</div>
+              <div className="holo-text text-lg font-semibold leading-none tracking-tight">{APP_NAME}</div>
               <div className="text-[11px] text-muted-foreground">ACI 318-19 · PCI 8th · kip/in/ksi</div>
             </div>
           </div>
@@ -104,6 +105,7 @@ function App() {
             <Button size="sm" variant="ghost" onClick={handleClear}>
               <Trash2 /> New
             </Button>
+            <ThemeControls />
             <span className="rounded-full border border-input px-2 py-0.5 text-[11px] text-muted-foreground">
               v{APP_VERSION}
             </span>
